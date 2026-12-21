@@ -267,6 +267,12 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setSession(w, a)
+	// nom affiché une fois par la page (« Bienvenue … »), qui efface aussitôt le cookie
+	name := who.Name
+	if name == "" {
+		name = who.Username
+	}
+	http.SetCookie(w, &http.Cookie{Name: "homet_welcome", Value: url.PathEscape(name), Path: "/", MaxAge: 60, SameSite: http.SameSiteLaxMode})
 	http.Redirect(w, r, "/", http.StatusFound)
 }
 
@@ -276,6 +282,7 @@ type oidcClaims struct {
 	Expiry   int64    `json:"exp"`
 	Nonce    string   `json:"nonce"`
 	Subject  string   `json:"sub"`
+	Name     string   `json:"name"`
 	Username string   `json:"preferred_username"`
 	Email    string   `json:"email"`
 	Groups   []string `json:"groups"`

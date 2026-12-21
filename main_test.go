@@ -322,6 +322,9 @@ func TestOIDCLogin(t *testing.T) {
 		}
 		back := do(s, s.handleOIDCCallback, "GET", "/api/oidc/callback?code=c&state="+state, "", login.Result().Cookies()...)
 		for _, ck := range back.Result().Cookies() {
+			if ck.Name == "homet_welcome" && ck.Value != "theo" {
+				t.Errorf("nom de bienvenue : %q", ck.Value)
+			}
 			if ck.Name == sessionCookie && ck.Value != "" {
 				return true
 			}

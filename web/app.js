@@ -864,6 +864,28 @@
     if (locked()) openLogin();
   }
 
+  // retour d'une connexion OpenID réussie : « Homet » devient « Bienvenue … » deux secondes, une seule fois
+  const welcome = document.cookie.match(/(?:^|; )homet_welcome=([^;]*)/);
+  if (welcome) {
+    document.cookie = 'homet_welcome=; Max-Age=0; Path=/';
+    greet('Bienvenue ' + decodeURIComponent(welcome[1]));
+  }
+  function greet(text) {
+    const name = $('brand-name'), note = el('span', { class: 'brand-welcome', role: 'status' }, text);
+    name.after(note);
+    // posé par-dessus le nom : rien ne bouge dans l'en-tête ; les widgets voisins s'effacent le temps du message
+    // adoucissement sur chaque étape (et non sur la durée totale) pour que le message reste affiché
+    const ease = 'cubic-bezier(.22,1,.36,1)';
+    const run = (node, from, to) => node?.animate(
+      [{ ...from, easing: ease }, { ...to, offset: .15 }, { ...to, offset: .85, easing: ease }, from],
+      { duration: 2800, delay: 300 });
+    run(name, { opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-16px)' });
+    run($('widgets-l'), { opacity: 1 }, { opacity: 0 });
+    const shown = run(note, { opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'translateY(0)' });
+    shown.onfinish = () => note.remove();
+    setTimeout(() => note.remove(), 4000);   // filet : un onglet en arrière-plan peut suspendre l’animation
+  }
+
   // retour d'une connexion OpenID refusée : montrer la raison, puis nettoyer l'adresse
   const ssoError = new URLSearchParams(location.search).get('sso');
   if (ssoError) { history.replaceState(null, '', location.pathname); toast('Connexion OpenID : ' + ssoError + '. Secours : ajoute /login à l’adresse', 'error', 8000); }

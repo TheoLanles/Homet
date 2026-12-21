@@ -442,3 +442,7 @@ main { max-width: 1440px; margin: 0 auto; padding: 8px max(32px, env(safe-area-i
 .dd-opt.active { background: var(--card); color: var(--text); }
 .dd-opt[aria-selected="true"] { color: var(--text); }
 .dd-opt svg { flex: none; color: var(--accent); }
+
+/* bienvenue après connexion : par-dessus le nom, sans déplacer l'en-tête */
+#brand { position: relative; }
+.brand-welcome { position: absolute; left: 28px; top: 0; white-space: nowrap; pointer-events: none; opacity: 0; }
