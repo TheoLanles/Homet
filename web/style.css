@@ -281,7 +281,10 @@ main { max-width: 1440px; margin: 0 auto; padding: 8px 32px 64px; }
     position: fixed; inset: auto 0 0 0; z-index: 30; flex-direction: row; justify-content: center; gap: 24px;
     margin: 0; padding: 8px 16px calc(8px + env(safe-area-inset-bottom)); opacity: 1;
     background: var(--bg); border-top: 1px solid var(--line);
+    transform: translateY(100%); pointer-events: none; transition: transform 200ms var(--ease);
   }
+  /* visible seulement en bas de page, ou en mode édition (pour pouvoir le quitter) */
+  .at-bottom .top-actions, .at-bottom .top-actions.docked, .is-editing .top-actions, .is-editing .top-actions.docked { transform: none; pointer-events: auto; }
   .top-actions button[title^="Déplacer"], .top-actions button[title^="Remettre"] { display: none; }
   main { padding: 0 16px 96px; }
   .row { grid-template-columns: 1fr; }

@@ -556,6 +556,16 @@
     ].filter(Boolean));
   }
 
+  /* Petit écran : la barre de boutons (fixe, en bas) n'apparaît que lorsqu'on est arrivé en bas de la page. */
+  function updateBottom() {
+    const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 8;
+    document.documentElement.classList.toggle('at-bottom', atBottom);
+  }
+  window.addEventListener('scroll', updateBottom, { passive: true });
+  window.addEventListener('resize', updateBottom);
+  const ro = new ResizeObserver(updateBottom); ro.observe(document.body); ro.observe(document.documentElement);
+  updateBottom();
+
   /* ---------- recherche ---------- */
   const search = $('search');
   search.addEventListener('input', () => { state.query = search.value; render(); });
