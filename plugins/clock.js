@@ -20,7 +20,6 @@ Homet.plugin({
 
     ctx.addWidget({
       className: 'clock',
-      transparent: true,
       render(root) {
         box = root;
         root.style.cssText = 'font:500 20px/24px var(--mono);font-variant-numeric:tabular-nums;color:var(--text)';
