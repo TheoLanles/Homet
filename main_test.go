@@ -235,3 +235,30 @@ func TestBackupNowKeepsMaximum(t *testing.T) {
 		t.Fatalf("%d sauvegardes gardées, attendu %d", n, backupMin)
 	}
 }
+
+func TestPushNeedsToken(t *testing.T) {
+	s := newTestServer(t)
+	send := func(auth string) int {
+		r := httptest.NewRequest("POST", "/api/push/vps1", strings.NewReader(`{"days":{}}`))
+		r.Header.Set("Authorization", auth)
+		w := httptest.NewRecorder()
+		s.guard(http.HandlerFunc(s.handlePush)).ServeHTTP(w, r)
+		return w.Code
+	}
+	if code := send("Bearer "); code != 401 {
+		t.Fatalf("sans fichier jeton : %d", code)
+	}
+	token := strings.Repeat("a", 40)
+	if err := os.WriteFile(filepath.Join(s.dataDir, "push.token"), []byte(token+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := send("Bearer faux"); code != 401 {
+		t.Fatalf("mauvais jeton : %d", code)
+	}
+	if code := send("Bearer " + token); code != 200 {
+		t.Fatalf("bon jeton : %d", code)
+	}
+	if code := do(s, s.handlePush, "GET", "/api/push/vps1", "").Code; code != 200 {
+		t.Fatalf("lecture : %d", code)
+	}
+}

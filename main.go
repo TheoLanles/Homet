@@ -717,6 +717,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/config", srv.handleConfig)
 	mux.HandleFunc("/api/upload", srv.handleUpload)
+	mux.HandleFunc("/api/push/", srv.handlePush)
 	mux.HandleFunc("GET /api/auth", srv.handleAuth)
 	mux.HandleFunc("POST /api/auth/login", srv.handleLogin)
 	mux.HandleFunc("POST /api/auth/logout", srv.handleLogout)

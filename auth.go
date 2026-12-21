@@ -110,7 +110,8 @@ func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		write := r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions
 		private := strings.HasPrefix(r.URL.Path, "/api/backups") || r.URL.Path == "/api/grafana/datasources"
-		open := r.URL.Path == "/api/auth/login" || r.URL.Path == "/api/auth/logout"
+		open := r.URL.Path == "/api/auth/login" || r.URL.Path == "/api/auth/logout" ||
+			strings.HasPrefix(r.URL.Path, "/api/push/") // protégé par son propre jeton
 		if (write || private) && !open && !s.authed(r) {
 			http.Error(w, "mot de passe requis", http.StatusUnauthorized)
 			return
