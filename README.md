@@ -61,6 +61,12 @@ L'interface est embarquée dans le binaire (`web/`). Les plugins sont lus sur le
 
 Le mot de passe n'est gardé que sous forme d'empreinte (`data/auth.json`). Oublié : supprime ce fichier. En HTTP, il circule en clair sur le réseau : n'expose pas Homet à Internet tel quel, utilise un reverse proxy HTTPS ou un VPN.
 
+## Connexion OpenID (Authentik)
+
+En plus du mot de passe, qui reste le secours, Homet accepte une connexion OpenID Connect. Dans Authentik, crée un fournisseur **OAuth2/OpenID** (client confidentiel, consentement implicite) et une application, puis renseigne dans Réglages > OpenID l'émetteur (`https://…/application/o/<slug>/`), l'identifiant et le secret. Copie chez Authentik l'URI de redirection affichée.
+
+Avec « Connexion automatique », ouvrir Homet te connecte sans écran si ta session Authentik est déjà ouverte ; sinon la page reste en consultation. Sans liste de comptes autorisés, tout compte qu'Authentik laisse entrer dans l'application peut modifier Homet. L'émetteur doit être en HTTPS.
+
 ## Sauvegardes
 
 Avant chaque modification de la configuration, l'ancienne est copiée dans `data/backups/` : toujours si une appli ou une catégorie disparaît, sinon au plus une fois toutes les 10 minutes. Le nombre gardé se choisit (4 à 12) dans Réglages > Données, où l'on peut aussi sauvegarder à la demande et restaurer. Les images téléversées, les plugins et le jeton Grafana n'en font pas partie.

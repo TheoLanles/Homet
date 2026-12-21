@@ -186,6 +186,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	http.SetCookie(w, triedCookie(24*time.Hour)) // verrouillé volontairement : pas de reconnexion automatique
 	writeJSON(w, 200, map[string]bool{"authed": false})
 }
 
@@ -204,6 +205,11 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Password == "" {
+		// sans mot de passe il n'y a plus de protection : OpenID est retiré avec
+		if err := os.Remove(s.oidcPath()); err != nil && !os.IsNotExist(err) {
+			http.Error(w, err.Error(), 500)
+			return
+		}
 		if err := os.Remove(s.authPath()); err != nil && !os.IsNotExist(err) {
 			http.Error(w, err.Error(), 500)
 			return

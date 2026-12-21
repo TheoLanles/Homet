@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -260,5 +262,80 @@ func TestPushNeedsToken(t *testing.T) {
 	}
 	if code := do(s, s.handlePush, "GET", "/api/push/vps1", "").Code; code != 200 {
 		t.Fatalf("lecture : %d", code)
+	}
+}
+
+func TestOIDCLogin(t *testing.T) {
+	s := newTestServer(t)
+	var nonce string
+	audience := "homet"
+	var idp *httptest.Server
+	idp = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "openid-configuration") {
+			writeJSON(w, 200, map[string]string{"issuer": idp.URL, "authorization_endpoint": idp.URL + "/auth", "token_endpoint": idp.URL + "/token"})
+			return
+		}
+		claims, _ := json.Marshal(map[string]any{"iss": idp.URL, "aud": audience, "exp": time.Now().Add(time.Minute).Unix(), "nonce": nonce, "preferred_username": "theo"})
+		writeJSON(w, 200, map[string]string{"id_token": "x." + base64.RawURLEncoding.EncodeToString(claims) + ".y"})
+	}))
+	defer idp.Close()
+
+	put := `{"url":"http://homet.lan","issuer":"` + idp.URL + `","clientId":"homet","clientSecret":"s","auto":true}`
+	if code := do(s, s.handleOIDCConfig, "PUT", "/api/oidc", put).Code; code != 400 {
+		t.Fatalf("OpenID accepté sans mot de passe de secours : %d", code)
+	}
+	set := do(s, s.handlePassword, "POST", "/api/auth/password", `{"password":"motdepasse"}`)
+	admin := set.Result().Cookies()[0]
+	if code := do(s, s.handleOIDCConfig, "PUT", "/api/oidc", put).Code; code != 401 {
+		t.Fatalf("réglage OpenID sans session : %d", code)
+	}
+	if res := do(s, s.handleOIDCConfig, "PUT", "/api/oidc", put, admin); res.Code != 200 {
+		t.Fatalf("réglage OpenID : %d %s", res.Code, res.Body)
+	}
+	if !s.autoLogin(httptest.NewRequest("GET", "http://homet.lan/", nil)) {
+		t.Error("connexion automatique attendue sur l'adresse enregistrée")
+	}
+	if s.autoLogin(httptest.NewRequest("GET", "http://10.0.0.1/", nil)) {
+		t.Error("pas de connexion automatique depuis une autre adresse")
+	}
+
+	// login renvoie vers le fournisseur ; callback ouvre la session
+	flow := func(users string, tamper bool) bool {
+		c, _ := s.oidcLoad()
+		c.Users = users
+		b, _ := json.Marshal(c)
+		if err := os.WriteFile(s.oidcPath(), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		login := do(s, s.handleOIDCLogin, "GET", "/api/oidc/login", "")
+		to, err := url.Parse(login.Header().Get("Location"))
+		if err != nil || to.Query().Get("code_challenge") == "" {
+			t.Fatalf("redirection : %v %s", err, login.Header().Get("Location"))
+		}
+		nonce = to.Query().Get("nonce")
+		state := to.Query().Get("state")
+		if tamper {
+			state = "autre"
+		}
+		back := do(s, s.handleOIDCCallback, "GET", "/api/oidc/callback?code=c&state="+state, "", login.Result().Cookies()...)
+		for _, ck := range back.Result().Cookies() {
+			if ck.Name == sessionCookie && ck.Value != "" {
+				return true
+			}
+		}
+		return false
+	}
+	if !flow("", false) || !flow("theo", false) {
+		t.Error("connexion refusée à tort")
+	}
+	if flow("quelquun", false) {
+		t.Error("utilisateur non autorisé connecté")
+	}
+	if flow("", true) {
+		t.Error("état falsifié accepté")
+	}
+	audience = "autre-appli"
+	if flow("", false) {
+		t.Error("jeton destiné à une autre application accepté")
 	}
 }

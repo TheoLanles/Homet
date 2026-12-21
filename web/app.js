@@ -563,6 +563,7 @@
       { id: 'plugins', title: 'Plugins', content: [plugBox, el('h4', {}, 'Installer'), pluginInstaller()] },
       ...pluginExtra.map(p => ({ id: 'plugin:' + p.title, title: p.title, content: [p.box] })),
       { id: 'security', title: 'Sécurité', content: securityPane() },
+      { id: 'oidc', title: 'OpenID', content: [oidcPane()] },
       { id: 'data', title: 'Données', content: [
         el('div', { class: 'set-cols' },
           el('div', {},
@@ -668,7 +669,8 @@
       catch (e) { toast(e.message, 'error'); pwd.input.select(); }
     };
     pwd.input.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
-    const m = modal({ title: 'Modifier Homet', body: pwd.root, actions: [
+    const sso = auth.oidc ? [button({ label: 'Se connecter avec Authentik', onClick: () => { location.href = '/api/oidc/login'; } }), el('p', { class: 'set-note', style: { margin: '16px 0 8px' } }, 'Ou avec le mot de passe de secours')] : [];
+    const m = modal({ title: 'Modifier Homet', body: [...sso, pwd.root], actions: [
       button({ label: 'Annuler', variant: 'ghost', onClick: () => m.close() }),
       button({ label: 'Se connecter', variant: 'primary', onClick: submit })] });
     m.root.classList.add('modal-login');
@@ -702,6 +704,38 @@
         auth.enabled ? button({ label: 'Retirer', variant: 'danger', onClick: remove }) : '',
         auth.enabled ? button({ label: 'Verrouiller', onClick: async () => { await post('/api/auth/logout'); location.reload(); } }) : ''),
     ];
+  }
+
+  function oidcPane() {
+    const box = el('div', {});
+    if (!auth.enabled) return el('p', { class: 'set-note' }, 'Définis d’abord un mot de passe dans Sécurité : il reste le secours si Authentik ne répond pas');
+    fetch('/api/oidc').then(r => r.ok ? r.json() : null).then(data => {
+      if (!data) return;
+      const c = data.config, on = !!c.issuer;
+      const callback = el('code', { style: { display: 'block', font: '12px/16px var(--mono)', wordBreak: 'break-all', userSelect: 'all', marginBottom: '16px' } });
+      const url = field({ label: 'Adresse de Homet', value: c.url || location.origin, onInput: () => show() });
+      const show = () => { callback.textContent = url.input.value.trim().replace(/\/+$/, '') + '/api/oidc/callback'; };
+      const issuer = field({ label: 'Émetteur (URL du fournisseur)', value: c.issuer || '', placeholder: 'https://auth.exemple.org/application/o/homet/' });
+      const id = field({ label: 'Identifiant client', value: c.clientId || '' });
+      const secret = field({ label: 'Secret client', type: 'password', placeholder: data.hasSecret ? 'Enregistré, laisser vide pour le garder' : '', attrs: { autocomplete: 'off' } });
+      const users = field({ label: 'Comptes autorisés (vide = tous)', value: c.users || '', placeholder: 'theo, moi@exemple.org' });
+      let autoLogin = c.issuer ? !!c.auto : true;
+      const put = async body => {
+        const r = await fetch('/api/oidc', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (!r.ok) return toast((await r.text()).trim(), 'error');
+        location.reload();
+      };
+      show();
+      box.append(el('div', { class: 'set-cols' },
+        el('div', {}, issuer.root, id.root, secret.root, users.root),
+        el('div', {}, url.root,
+          el('p', { class: 'set-note', style: { marginBottom: '4px' } }, 'URI de redirection à copier dans Authentik'), callback,
+          toggle({ label: 'Connexion automatique si ta session Authentik est ouverte', checked: autoLogin, onChange: v => { autoLogin = v; } }).root,
+          el('div', { class: 'set-actions', style: { marginTop: '16px' } },
+            button({ label: on ? 'Enregistrer' : 'Activer', variant: 'primary', onClick: () => put({ url: url.input.value, issuer: issuer.input.value, clientId: id.input.value, clientSecret: secret.input.value, users: users.input.value, auto: autoLogin }) }),
+            on ? button({ label: 'Désactiver', variant: 'danger', onClick: async () => { if (await confirm('Désactiver la connexion OpenID ?', { okLabel: 'Désactiver', danger: true })) put({ issuer: '' }); } }) : ''))));
+    });
+    return box;
   }
 
   function backupList() {
@@ -809,6 +843,10 @@
     }).catch(() => {});
     return box;
   }
+
+  // retour d'une connexion OpenID refusée : montrer la raison, puis nettoyer l'adresse
+  const ssoError = new URLSearchParams(location.search).get('sso');
+  if (ssoError) { history.replaceState(null, '', location.pathname); toast('Connexion OpenID : ' + ssoError, 'error', 6000); }
 
   /* ---------- recherche ---------- */
   const search = $('search');

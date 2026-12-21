@@ -389,6 +389,10 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 // (c'est ce qui évite le clignotement au rechargement).
 func (s *Server) handleIndex(index []byte) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if s.autoLogin(r) {
+			http.Redirect(w, r, "/api/oidc/login?silent=1", http.StatusFound)
+			return
+		}
 		conf := s.store.Get()
 		cfg, err := json.Marshal(conf) // échappe <, > et & : sûr dans un <script>
 		if err != nil {
@@ -725,6 +729,9 @@ func main() {
 	mux.HandleFunc("/api/upload", srv.handleUpload)
 	mux.HandleFunc("/api/push/", srv.handlePush)
 	mux.HandleFunc("GET /api/auth", srv.handleAuth)
+	mux.HandleFunc("/api/oidc", srv.handleOIDCConfig)
+	mux.HandleFunc("GET /api/oidc/login", srv.handleOIDCLogin)
+	mux.HandleFunc("GET /api/oidc/callback", srv.handleOIDCCallback)
 	mux.HandleFunc("POST /api/auth/login", srv.handleLogin)
 	mux.HandleFunc("POST /api/auth/logout", srv.handleLogout)
 	mux.HandleFunc("POST /api/auth/password", srv.handlePassword)
@@ -780,6 +787,7 @@ func envOr(k, def string) string {
 // authInfo : état du mot de passe d'édition, injecté dans la page.
 func (s *Server) authInfo(r *http.Request) string {
 	_, on := s.authLoad()
-	b, _ := json.Marshal(map[string]bool{"enabled": on, "authed": s.authed(r)})
+	_, sso := s.oidcLoad()
+	b, _ := json.Marshal(map[string]bool{"enabled": on, "authed": s.authed(r), "oidc": sso})
 	return string(b)
 }
