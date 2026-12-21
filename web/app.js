@@ -928,6 +928,10 @@
       const cats = state.categories.map(c => ({ name: c, count: state.apps.filter(a => (a.category || '').trim() === c).length })).filter(c => c.count);
       section('Catégories', found(q, cats, c => c.name, () => '')
         .map(c => ({ visual: el('span', { class: 'ico cmd-folder' }, icon('folder', 16)), label: c.name, meta: c.count + (c.count > 1 ? ' applis' : ' appli'), run: () => goTo(c.name) })));
+      // seulement quand un mot de passe protège Homet et qu'on est connecté
+      const actions = auth.enabled && auth.authed ? [{ name: 'Verrouiller', run: async () => { close(); await post('/api/auth/logout'); location.reload(); } }] : [];
+      section('Actions', found(q, actions, c => c.name, () => 'déconnexion')
+        .map(c => ({ visual: el('span', { class: 'ico cmd-folder' }, icon('lock', 16)), label: c.name, meta: '', run: c.run })));
       if (!items.length) list.append(el('p', { class: 'cmd-empty' }, `Aucun résultat pour « ${input.value.trim()} »`));
       highlight(0);
     }
