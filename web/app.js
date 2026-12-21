@@ -5,7 +5,7 @@
   const { el, icon, button, iconButton, field, select, range, toggle, colorField, card, modal, confirm, toast } = H.ui;
   const $ = id => document.getElementById(id);
 
-  const state = { settings: null, categories: [], apps: [], editing: false, query: '', status: {} };
+  const state = { settings: null, categories: [], apps: [], editing: false, status: {} };
   const listeners = {};
   const registry = [];          // plugins déclarés
   // 4 cases dans l'en-tête ; en mode édition, on y glisse les widgets des plugins.
@@ -99,7 +99,6 @@
     document.documentElement.style.setProperty('--accent', s.accent);
     document.documentElement.style.setProperty('--accent-ink', inkFor(s.accent));
     $('brand-name').textContent = s.name;
-    $('search').closest('.search').hidden = !!s.hideSearch;
     // L'icône d'onglet reprend l'accent choisi (même glyphe que favicon.svg).
     const glyph = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="' + s.accent + '"><rect x="4" y="4" width="12" height="12" rx="3"/><rect x="20" y="4" width="8" height="12" rx="3"/><rect x="4" y="20" width="12" height="8" rx="3"/><circle cx="24" cy="24" r="4"/></svg>';
     // Chrome ignore un changement de href : on remplace l'élément <link>.
@@ -286,10 +285,6 @@
     save(); render();
   }
 
-  function matches(app, q) {
-    return `${app.name} ${app.category} ${app.description} ${app.url}`.toLowerCase().includes(q);
-  }
-
   // Catégories repliées : propre à cet appareil, donc dans localStorage et pas dans la configuration.
   const collapsed = (() => { try { return new Set(JSON.parse(localStorage.getItem('homet.collapsed'))); } catch { return new Set(); } })();
   function groupTitle(title, count, value, grid) {
@@ -305,15 +300,13 @@
   }
 
   function render() {
-    const q = state.query.trim().toLowerCase();
     // groupes dans l'ordre des catégories ; les applis sans catégorie en dernier
     const byCat = new Map(state.categories.map(c => [c, []])), loose = [];
     for (const app of state.apps) {
-      if (q && !matches(app, q)) continue;
       (byCat.get((app.category || '').trim()) || loose).push(app);
     }
     const groups = [];   // [titre, applis, valeur de catégorie]
-    for (const [c, apps] of byCat) if (apps.length || (state.editing && !q)) groups.push([c, apps, c]);
+    for (const [c, apps] of byCat) if (apps.length || state.editing) groups.push([c, apps, c]);
     if (loose.length) groups.push(['Sans catégorie', loose, '']);
 
     const host = $('groups');
@@ -330,23 +323,21 @@
         add.addEventListener('drop', e => { e.preventDefault(); add.classList.remove('drop-before'); moveApp(dragId, null, value); });
         grid.append(add);
       }
-      // en recherche, en édition ou avec un seul groupe, tout reste déplié
-      const head = q || state.editing || groups.length === 1   // une seule catégorie : rien à replier
+      // en édition ou avec un seul groupe, tout reste déplié
+      const head = state.editing || groups.length === 1   // une seule catégorie : rien à replier
         ? el('h2', { class: 'group-title' }, title, el('span', { class: 'count' }, apps.length))
         : groupTitle(title, apps.length, value, grid);
       host.append(el('section', { class: 'group', dataset: { cat: value } }, head, grid));
     }
-    if (state.editing && !q) {
+    if (state.editing) {
       host.append(el('section', { class: 'group' }, el('div', { class: 'grid' },
         el('button', { class: 'tile tile-add', type: 'button', onClick: openCategories }, icon('folder', 16), 'Gérer les catégories'))));
     }
-    const first = host.querySelector('.tile:not(.tile-add)');
-    if (q && first) first.classList.add('is-match');
 
     const empty = $('empty');
     const none = groups.length === 0;
     empty.hidden = !none || state.editing;
-    if (none) empty.textContent = q ? `Aucun résultat pour « ${state.query} ».` : 'Aucune appli. Approche la souris du coin en haut à droite et clique sur le crayon pour en ajouter.';
+    if (none) empty.textContent = 'Aucune appli. Approche la souris du coin en haut à droite et clique sur le crayon pour en ajouter.';
     refreshTopActions();
   }
 
@@ -540,10 +531,6 @@
       { id: 'general', title: 'Général', content: [
         name.root,
         group(
-          opt('Barre de recherche', 'Raccourci /', !s.hideSearch, v => {
-            s.hideSearch = !v; if (!v) { search.value = ''; state.query = ''; render(); }
-            applySettings(); save();
-          }),
           opt('Palette de commandes', 'Ctrl K : applis et catégories', !s.noPalette, v => { s.noPalette = !v; save(); }),
           opt('Ouvrir les liens dans un nouvel onglet', '', s.openInNewTab, v => { s.openInNewTab = v; save(); render(); }),
           opt('Description des applis', '', s.showDescription, v => { s.showDescription = v; save(); render(); }),
@@ -901,7 +888,6 @@
     function goTo(cat) {
       close();
       if (collapsed.delete(cat)) localStorage.setItem('homet.collapsed', JSON.stringify([...collapsed]));
-      if (state.query) { state.query = ''; search.value = ''; }
       render();
       [...document.querySelectorAll('.group')].find(g => g.dataset.cat === cat)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
@@ -960,16 +946,6 @@
     else if (!document.querySelector('.overlay')) openPalette();
   });
 
-  /* ---------- recherche ---------- */
-  const search = $('search');
-  search.addEventListener('input', () => { state.query = search.value; render(); });
-  search.addEventListener('keydown', e => {
-    if (e.key === 'Enter') { const t = document.querySelector('.tile.is-match'); if (t) t.click(); }
-    if (e.key === 'Escape') { search.value = ''; state.query = ''; render(); search.blur(); }
-  });
-  document.addEventListener('keydown', e => {
-    if (e.key === '/' && !state.settings.hideSearch && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && !document.querySelector('.overlay')) { e.preventDefault(); search.focus(); }
-  });
 
   /* ---------- état en ligne ---------- */
   let pollTimer;
