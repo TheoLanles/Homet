@@ -130,7 +130,7 @@ Homet.plugin({
       const text = (label, key, placeholder) => field({ label, value: String(w[key] ?? ''), placeholder, onInput: v => { w[key] = v; } });
 
       const title = text('Titre', 'title', 'CPU');
-      const area = el('textarea', { id: 'gf-query', rows: 8, spellcheck: false, placeholder: 'Requête InfluxQL, Flux ou PromQL', style: 'width:100%;resize:vertical;font:12px/18px var(--mono);padding:8px 12px;background:var(--card);color:var(--text);border:1px solid var(--line-strong);border-radius:8px' });
+      const area = el('textarea', { id: 'gf-query', rows: 9, spellcheck: false, placeholder: 'Requête InfluxQL, Flux ou PromQL', style: 'width:100%;resize:vertical;font:12px/18px var(--mono);padding:8px 12px;background:var(--card);color:var(--text);border:1px solid var(--line-strong);border-radius:8px' });
       area.value = w.query;
       const query = el('div', { class: 'field' }, el('label', { for: 'gf-query' }, 'Requête'), area);
 
@@ -184,7 +184,9 @@ Homet.plugin({
       sync();
       const m = modal({
         title: existing ? 'Modifier le widget' : 'Nouveau widget Grafana', wide: true,
-        body: [title.root, query, test, result, graph.root, series.root, labels.root, format.root, numberRow, scale.root, refresh.root, card.root, ds.root],
+        body: el('div', { class: 'set-cols' },
+          el('div', {}, title.root, query, test, result, ds.root),
+          el('div', {}, graph.root, series.root, labels.root, format.root, numberRow, scale.root, refresh.root, card.root)),
         actions: [
           button({ label: 'Annuler', variant: 'ghost', onClick: () => m.close() }),
           button({ label: 'Enregistrer', variant: 'primary', onClick: () => {
@@ -200,11 +202,12 @@ Homet.plugin({
           } }),
         ],
       });
+      m.root.classList.add('modal-editor');
     }
 
     function widgetList() {
       const { button, iconButton, confirm } = ctx.ui;
-      const box = el('div', { style: 'margin:16px 0' });
+      const box = el('div', {});
       function draw() {
         const rows = list().map(w => el('div', { class: 'cat-row' },
           el('span', { style: 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, w.title || '(sans titre)'),
@@ -241,7 +244,9 @@ Homet.plugin({
             } catch (e) { status.textContent = e.message; toast(e.message, 'error'); }
           },
         });
-        box.append(url.root, token.root, save, status, widgetList());
+        box.append(el('div', { class: 'set-cols' },
+          el('div', {}, url.root, token.root, save, status),
+          el('div', {}, el('div', { class: 'field' }, el('label', {}, 'Widgets')), widgetList())));
       },
     });
   },

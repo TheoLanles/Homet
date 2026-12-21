@@ -534,9 +534,9 @@
         button({ label: 'Ouvrir en mode kiosque', onClick: () => { location.search = 'kiosk'; } }),
       ] },
       { id: 'look', title: 'Apparence', content: [
-        el('div', { class: 'field' }, el('label', {}, 'Thème'), themeSeg),
-        accent.root, swatches,
-        el('h4', {}, 'Fond'), bgSeg, bgBox,
+        el('div', { class: 'set-cols' },
+          el('div', {}, el('div', { class: 'field' }, el('label', {}, 'Thème'), themeSeg), accent.root, swatches),
+          el('div', {}, el('div', { class: 'field' }, el('label', {}, 'Fond'), bgSeg), bgBox)),
       ] },
       { id: 'status', title: 'État des applis', content: [
         group(
