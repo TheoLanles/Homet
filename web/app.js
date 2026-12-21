@@ -9,6 +9,26 @@
   const listeners = {};
   const registry = [];          // plugins déclarés
   const widgetHost = $('top-widgets');
+  // 4 cases dans l'en-tête ; en mode édition, on y glisse les widgets des plugins.
+  const SLOTS = 4;
+  const slotEls = Array.from({ length: SLOTS }, (_, i) => {
+    const s = el('div', { class: 'slot', dataset: { i } });
+    s.addEventListener('dragover', e => { if (dragWidget) { e.preventDefault(); s.classList.add('drop'); } });
+    s.addEventListener('dragleave', () => s.classList.remove('drop'));
+    s.addEventListener('drop', e => { e.preventDefault(); s.classList.remove('drop'); if (dragWidget) placeWidget(dragWidget, i); });
+    widgetHost.append(s);
+    return s;
+  });
+  let dragWidget = null;
+  function placeWidget(node, i) {
+    const other = slotEls[i].firstElementChild;
+    const from = node.parentElement;
+    if (other && other !== node) from.append(other);   // case occupée : on échange
+    slotEls[i].append(node);
+    const m = (state.settings.widgetSlots ||= {});
+    for (const [j, sl] of slotEls.entries()) { const w = sl.firstElementChild; if (w) m[w.dataset.key] = j; }
+    save();
+  }
   const topActions = $('top-actions');
   const pluginSettings = [];    // sections de réglages ajoutées par des plugins
 
@@ -525,10 +545,13 @@
 
   /* ---------- barre d'actions ---------- */
   const extraActions = [];
+  function applyDock() { topActions.classList.toggle('docked', !!state.settings.actionsDock); }
   function refreshTopActions() {
+    applyDock();
     topActions.replaceChildren(
       ...extraActions.map(a => iconButton({ icon: a.icon || 'grid', title: a.title, onClick: a.onClick })),
       iconButton({ icon: state.editing ? 'check' : 'edit', title: state.editing ? 'Terminer l’édition' : 'Modifier les applis', active: state.editing, onClick: () => { state.editing = !state.editing; render(); } }),
+      state.editing && iconButton({ icon: state.settings.actionsDock ? 'undock' : 'dock', title: state.settings.actionsDock ? 'Remettre les boutons dans l’en-tête' : 'Déplacer les boutons en bas à droite', onClick: () => { state.settings.actionsDock = !state.settings.actionsDock; save(); applyDock(); refreshTopActions(); } }),
       iconButton({ icon: 'folder', title: 'Catégories', onClick: openCategories }),
       iconButton({ icon: 'gear', title: 'Réglages', onClick: openSettings }));
   }
@@ -579,8 +602,13 @@
       },
       // Widget d'en-tête : un simple conteneur, à droite de l'en-tête. `title` devient l'infobulle.
       addWidget({ title, render: draw, className = '' }) {
-        const root = el('div', { class: 'top-widget ' + className, title: title || null });
-        widgetHost.append(root);
+        const key = def.id + (def._w ? '#' + def._w : ''); def._w = (def._w || 0) + 1;
+        const root = el('div', { class: 'top-widget ' + className, title: title || null, draggable: 'true', dataset: { key } });
+        root.addEventListener('dragstart', e => { if (!state.editing) return e.preventDefault(); dragWidget = root; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', key); });
+        root.addEventListener('dragend', () => { dragWidget = null; });
+        let i = (state.settings.widgetSlots || {})[key];
+        if (!(i >= 0 && i < SLOTS) || slotEls[i].firstElementChild) i = slotEls.findIndex(s => !s.firstElementChild);
+        (slotEls[i] || slotEls[SLOTS - 1]).append(root);
         try { draw(root); } catch (e) { root.textContent = 'Erreur'; console.error(e); }
         return { root };
       },

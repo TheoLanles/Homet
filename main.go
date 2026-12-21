@@ -84,6 +84,8 @@ type Settings struct {
 	ShowStatus       bool                       `json:"showStatus"`
 	ShowDescription  bool                       `json:"showDescription"`
 	HideSearch       bool                       `json:"hideSearch"`
+	WidgetSlots      map[string]int             `json:"widgetSlots"` // widget de plugin -> case (0 à 3) de l'en-tête
+	ActionsDock      bool                       `json:"actionsDock"` // boutons en colonne, en bas à droite
 	NoDashboardIcons bool                       `json:"noDashboardIcons"`
 	ShowLatency      bool                       `json:"showLatency"`     // afficher les ms (indépendant de la pastille)
 	NoStatusDetails  bool                       `json:"noStatusDetails"` // masquer l'infobulle (code HTTP, erreur)
