@@ -57,7 +57,7 @@ button, input, select { font: inherit; color: inherit; }
 
 /* ---- en-tête ---- */
 .top {
-  display: grid; grid-template-columns: 1fr minmax(0, 480px) 1fr; align-items: center; gap: 24px; min-height: 64px;
+  display: grid; grid-template-columns: 1fr minmax(0, 480px) 1fr; align-items: center; gap: 24px; height: 64px;
   max-width: 1440px; margin: 0 auto; padding: 8px 32px 0;
 }
 #brand { grid-column: 1; justify-self: start; margin: 0; display: flex; align-items: center; gap: 8px; font-size: 18px; line-height: 24px; font-weight: 600; white-space: nowrap; }
@@ -78,20 +78,20 @@ button, input, select { font: inherit; color: inherit; }
 }
 /* Actions discrètes : visibles quand la souris approche (zone élargie), au focus clavier, ou en mode édition. */
 .top-end { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 12px; min-width: 0; }
-/* widgets des plugins : 4 cases de la taille d'une tuile, sur une rangée sous la marque */
-.top-widgets { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; padding: 12px 0 0; }
-.top-widgets:not(:has(.top-widget)) { display: none; }
-.is-editing .top-widgets:not(:has(.top-widget)) { display: grid; }
-.slot { min-width: 0; display: grid; }
-.slot:empty { visibility: hidden; }
-.is-editing .slot:empty { visibility: visible; }
-.is-editing .slot { border: 1px dashed var(--line-strong); border-radius: 12px; min-height: 64px; transition: border-color 150ms var(--ease), background-color 150ms var(--ease); }
-.slot.drop { border-color: var(--accent); background: var(--card); }
+/* widgets des plugins : dans l'en-tête, centrés verticalement avec le nom de l'appli ; 4 cases en mode édition */
+.top-widgets { display: flex; align-items: center; gap: 12px; }
+.slot { display: grid; align-items: center; }
+.slot:empty { display: none; }
 .top-widget {
-  display: flex; align-items: center; justify-content: center; min-height: 64px; padding: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden;
-  background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--highlight);
+  display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 12px; color: var(--text-2); white-space: nowrap;
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--highlight);
 }
-.is-editing .top-widget { cursor: grab; border-style: dashed; border-color: var(--line-strong); }
+/* widget codé « transparent » : ni fond ni bordure */
+.top-widget.transparent { background: none; border-color: transparent; box-shadow: none; }
+.is-editing .top-widgets { display: grid; grid-template-columns: repeat(4, 80px); gap: 4px; }
+.is-editing .slot { display: grid; min-height: 40px; border: 1px dashed var(--line-strong); border-radius: 10px; transition: border-color 150ms var(--ease), background-color 150ms var(--ease); }
+.slot.drop { border-color: var(--accent); background: var(--card); }
+.is-editing .top-widget { cursor: grab; padding: 0 4px; }
 .is-editing .top-widget:active { cursor: grabbing; }
 .top-actions {
   display: flex; gap: 4px;
@@ -258,7 +258,6 @@ main { max-width: 1440px; margin: 0 auto; padding: 8px 32px 64px; }
   .top { display: flex; flex-wrap: wrap; height: auto; padding: 16px; gap: 12px; }
   .search { order: 3; flex-basis: 100%; }
   .top-end { margin-left: auto; }
-  .top-widgets { flex-basis: 100%; }
   .top-actions { margin: 0; padding: 0; opacity: 1; }
   main { padding: 0 16px 48px; }
   .row { grid-template-columns: 1fr; }

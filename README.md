@@ -86,7 +86,7 @@ Homet.plugin({
 | `ctx` | |
 |---|---|
 | `ctx.ui` | composants de Homet : `el`, `icon`, `button`, `iconButton`, `field`, `select`, `range`, `toggle`, `colorField`, `card`, `modal`, `confirm`, `toast` |
-| `ctx.addWidget({title, className, render(box)})` | widget dans l'en-tête, à droite (un plugin ne peut pas en créer ailleurs) |
+| `ctx.addWidget({title, className, transparent, render(box)})` | widget dans l'en-tête, à droite ; `transparent: true` retire le fond et la bordure (un plugin ne peut pas en créer ailleurs) |
 | `ctx.addTopAction({icon, title, onClick})` | bouton dans l'en-tête |
 | `ctx.addSettings({title, render(box)})` | section dans les réglages |
 | `ctx.storage.get(clé, défaut)` / `.set(clé, valeur)` | données persistées côté serveur |

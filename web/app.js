@@ -602,9 +602,9 @@
         set: (k, v) => { data()[k] = v; save(); },
       },
       // Widget d'en-tête : un simple conteneur, à droite de l'en-tête. `title` devient l'infobulle.
-      addWidget({ title, render: draw, className = '' }) {
+      addWidget({ title, render: draw, className = '', transparent = false }) {
         const key = def.id + (def._w ? '#' + def._w : ''); def._w = (def._w || 0) + 1;
-        const root = el('div', { class: 'top-widget ' + className, title: title || null, draggable: 'true', dataset: { key } });
+        const root = el('div', { class: 'top-widget ' + (transparent ? 'transparent ' : '') + className, title: title || null, draggable: 'true', dataset: { key } });
         root.addEventListener('dragstart', e => { if (!state.editing) return e.preventDefault(); dragWidget = root; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', key); });
         root.addEventListener('dragend', () => { dragWidget = null; });
         let i = (state.settings.widgetSlots || {})[key];
