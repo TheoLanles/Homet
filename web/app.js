@@ -8,14 +8,14 @@
   const state = { settings: null, categories: [], apps: [], editing: false, query: '', status: {} };
   const listeners = {};
   const registry = [];          // plugins déclarés
-  // 6 cases dans l'en-tête ; en mode édition, on y glisse les widgets des plugins.
-  const SLOTS = 6;
+  // 4 cases dans l'en-tête ; en mode édition, on y glisse les widgets des plugins.
+  const SLOTS = 4;
   const slotEls = Array.from({ length: SLOTS }, (_, i) => {
     const s = el('div', { class: 'slot', dataset: { i } });
     s.addEventListener('dragover', e => { if (dragWidget) { e.preventDefault(); s.classList.add('drop'); } });
     s.addEventListener('dragleave', () => s.classList.remove('drop'));
     s.addEventListener('drop', e => { e.preventDefault(); s.classList.remove('drop'); if (dragWidget) placeWidget(dragWidget, i); });
-    $(i < 2 ? 'widgets-l' : i < 4 ? 'widgets-r' : 'widgets-c').append(s);   // 0-1 à gauche (près du nom), 2-3 à droite, 4-5 au centre (là où se trouve la recherche)
+    $('widgets-r').append(s);   // une seule rangée, à droite, numérotée de gauche à droite
     return s;
   });
   let dragWidget = null;
@@ -639,25 +639,6 @@
   const ro = new ResizeObserver(updateBottom); ro.observe(document.body); ro.observe(document.documentElement);
   updateBottom();
 
-  /* L'en-tête passe en deux lignes (recherche dessous) quand son contenu ne tient plus : on le mesure au lieu de
-     deviner une largeur d'appareil. Les colonnes de la grille ne rétrécissent pas sous leur contenu : un débordement
-     horizontal veut dire « ça ne tient pas ». */
-  const topBar = document.querySelector('.top');
-  function fitHeader() {
-    topBar.classList.remove('top-wrap');
-    if (topBar.scrollWidth > topBar.clientWidth + 1) topBar.classList.add('top-wrap');
-  }
-  new ResizeObserver(fitHeader).observe(topBar);
-  window.addEventListener('resize', fitHeader);
-  document.fonts && document.fonts.ready.then(fitHeader);
-  fitHeader();
-  // le contenu change quand un widget est posé ou déplacé, en mode édition, ou quand la recherche est masquée
-  const fitSoon = () => requestAnimationFrame(fitHeader);
-  const mo = new MutationObserver(fitSoon);
-  slotEls.forEach(sl => mo.observe(sl, { childList: true }));
-  mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
-  mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-
   /* ---------- connexion, mot de passe, sauvegardes ---------- */
   async function post(url, data) {
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data || {}) });
@@ -875,14 +856,13 @@
   function greet(text) {
     const name = $('brand-name'), note = el('span', { class: 'brand-welcome', role: 'status' }, text);
     name.after(note);
-    // posé par-dessus le nom : rien ne bouge dans l'en-tête ; les widgets voisins s'effacent le temps du message
+    // posé par-dessus le nom : rien ne bouge dans l'en-tête ; le temps du message
     // adoucissement sur chaque étape (et non sur la durée totale) pour que le message reste affiché
     const ease = 'cubic-bezier(.22,1,.36,1)';
     const run = (node, from, to) => node?.animate(
       [{ ...from, easing: ease }, { ...to, offset: .15 }, { ...to, offset: .85, easing: ease }, from],
       { duration: 2800, delay: 300 });
     run(name, { opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-16px)' });
-    run($('widgets-l'), { opacity: 1 }, { opacity: 0 });
     const shown = run(note, { opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'translateY(0)' });
     shown.onfinish = () => note.remove();
     setTimeout(() => note.remove(), 4000);   // filet : un onglet en arrière-plan peut suspendre l’animation
