@@ -5,8 +5,9 @@ package main
 //	GET  /api/grafana              -> {url, hasToken}
 //	PUT  /api/grafana              -> {url, token}   (token vide = on garde l'ancien)
 //	GET  /api/grafana/datasources  -> sources de données (nom, uid, type)
-//	GET  /api/grafana/query        -> requête PromQL via une source Prometheus de Grafana
-//	      ?query=<PromQL>  &ds=<uid, facultatif>  &minutes=<n : renvoie une courbe, sinon la valeur actuelle>
+//	GET  /api/grafana/query        -> requête sur une source Prometheus ou InfluxDB (Telegraf) de Grafana
+//	      ?query=<PromQL | InfluxQL | Flux>  &ds=<uid, facultatif>  &type=<prometheus|influxdb, facultatif>
+//	      &minutes=<n : renvoie une courbe, sinon la valeur actuelle>
 //
 // La connexion est stockée dans data/grafana.json (droits 0600).
 
@@ -152,30 +153,43 @@ func (s *Server) handleGrafanaDatasources(w http.ResponseWriter, r *http.Request
 	writeJSON(w, 200, out)
 }
 
-// prometheusUID choisit la source Prometheus à interroger : celle demandée, sinon la première.
-func (s *Server) prometheusUID(ds string) (string, error) {
-	if ds != "" {
-		return ds, nil
+// grafanaSource décrit la source de données à interroger.
+type grafanaSource struct {
+	UID  string
+	Type string // "prometheus" | "influxdb"
+	Flux bool
+}
+
+// resolveSource choisit la source : celle demandée (uid), sinon la première Prometheus ou InfluxDB de Grafana.
+// `typ` force le type quand le jeton ne peut pas lister les sources.
+func (s *Server) resolveSource(uid, typ string) (grafanaSource, error) {
+	var list []struct {
+		UID, Type string
+		JSONData  struct{ Version string } `json:"jsonData"`
 	}
 	body, err := s.grafanaGET("/api/datasources", nil)
-	if err != nil {
-		return "", errors.New("indique la source avec « ds » (uid) : " + err.Error())
+	if err == nil {
+		_ = json.Unmarshal(body, &list)
 	}
-	var raw []struct{ UID, Type string }
-	_ = json.Unmarshal(body, &raw)
-	for _, d := range raw {
-		if d.Type == "prometheus" {
-			return d.UID, nil
+	for _, d := range list {
+		if (uid == "" && (d.Type == "prometheus" || d.Type == "influxdb")) || (uid != "" && d.UID == uid) {
+			return grafanaSource{d.UID, d.Type, d.JSONData.Version == "Flux"}, nil
 		}
 	}
-	return "", errors.New("aucune source Prometheus trouvée dans Grafana")
+	if uid != "" && (typ == "prometheus" || typ == "influxdb") {
+		return grafanaSource{UID: uid, Type: typ}, nil // liste interdite au jeton : on fait confiance à `type`
+	}
+	if err != nil {
+		return grafanaSource{}, errors.New("indique la source avec « ds » (uid) et « type » : " + err.Error())
+	}
+	return grafanaSource{}, errors.New("aucune source Prometheus ou InfluxDB trouvée dans Grafana")
 }
 
 func (s *Server) handleGrafanaQuery(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	expr := strings.TrimSpace(q.Get("query"))
-	if expr == "" || len(expr) > 2000 {
-		http.Error(w, "requête PromQL manquante ou trop longue", 400)
+	if expr == "" || len(expr) > 4000 {
+		http.Error(w, "requête manquante ou trop longue", 400)
 		return
 	}
 	minutes, _ := strconv.Atoi(q.Get("minutes"))
@@ -193,13 +207,32 @@ func (s *Server) handleGrafanaQuery(w http.ResponseWriter, r *http.Request) {
 	}
 	grafana.mu.Unlock()
 
-	uid, err := s.prometheusUID(q.Get("ds"))
+	src, err := s.resolveSource(q.Get("ds"), q.Get("type"))
 	if err != nil {
 		http.Error(w, err.Error(), 502)
 		return
 	}
-	base := "/api/datasources/proxy/uid/" + url.PathEscape(uid) + "/api/v1/"
+	var out []byte
+	if src.Type == "influxdb" {
+		out, err = s.queryInflux(src, expr, minutes)
+	} else {
+		out, err = s.queryProm(src, expr, minutes)
+	}
+	if err != nil {
+		http.Error(w, err.Error(), 502)
+		return
+	}
+	grafana.mu.Lock()
+	grafana.cache[key] = grafanaCached{at: time.Now(), body: out}
+	grafana.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(out)
+}
+
+func (s *Server) queryProm(src grafanaSource, expr string, minutes int) ([]byte, error) {
+	base := "/api/datasources/proxy/uid/" + url.PathEscape(src.UID) + "/api/v1/"
 	var raw []byte
+	var err error
 	if minutes > 0 {
 		now := time.Now()
 		step := minutes * 60 / 120
@@ -215,19 +248,109 @@ func (s *Server) handleGrafanaQuery(w http.ResponseWriter, r *http.Request) {
 		raw, err = s.grafanaGET(base+"query", url.Values{"query": {expr}})
 	}
 	if err != nil {
-		http.Error(w, err.Error(), 502)
-		return
+		return nil, err
 	}
-	out, err := simplifyProm(raw, minutes > 0)
+	return simplifyProm(raw, minutes > 0)
+}
+
+// queryInflux passe par /api/ds/query de Grafana : InfluxQL ($timeFilter, $__interval) ou Flux.
+func (s *Server) queryInflux(src grafanaSource, expr string, minutes int) ([]byte, error) {
+	window := minutes
+	if window == 0 {
+		window = 10 // valeur actuelle : dernier point des 10 dernières minutes
+	}
+	model := map[string]any{
+		"refId": "A", "datasource": map[string]string{"uid": src.UID, "type": "influxdb"},
+		"query": expr, "rawQuery": true, "resultFormat": "time_series",
+		"maxDataPoints": 120, "intervalMs": max(window*60*1000/120, 10000),
+	}
+	body, _ := json.Marshal(map[string]any{"from": fmt.Sprintf("now-%dm", window), "to": "now", "queries": []any{model}})
+	c := s.grafanaLoad()
+	if c.URL == "" || c.Token == "" {
+		return nil, errors.New("Grafana n'est pas configuré (adresse et jeton)")
+	}
+	req, err := http.NewRequest(http.MethodPost, c.URL+"/api/ds/query", strings.NewReader(string(body)))
 	if err != nil {
-		http.Error(w, err.Error(), 502)
-		return
+		return nil, err
 	}
-	grafana.mu.Lock()
-	grafana.cache[key] = grafanaCached{at: time.Now(), body: out}
-	grafana.mu.Unlock()
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(out)
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	req.Header.Set("Content-Type", "application/json")
+	cl := s.grafanaClient()
+	cl.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := cl.Do(req)
+	if err != nil {
+		return nil, errors.New(errText(err))
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if resp.StatusCode == 401 || resp.StatusCode == 403 {
+		return nil, errors.New("jeton refusé par Grafana (droits insuffisants ?)")
+	}
+	return simplifyFrames(raw, minutes > 0)
+}
+
+// simplifyFrames lit les « data frames » de Grafana : champ 0 = temps (ms), champs suivants = valeurs.
+func simplifyFrames(raw []byte, isRange bool) ([]byte, error) {
+	var p struct {
+		Message string `json:"message"`
+		Results map[string]struct {
+			Error  string `json:"error"`
+			Frames []struct {
+				Schema struct {
+					Fields []struct {
+						Name   string            `json:"name"`
+						Type   string            `json:"type"`
+						Labels map[string]string `json:"labels"`
+					} `json:"fields"`
+				} `json:"schema"`
+				Data struct {
+					Values [][]any `json:"values"`
+				} `json:"data"`
+			} `json:"frames"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, errors.New("réponse Grafana illisible")
+	}
+	res, ok := p.Results["A"]
+	if !ok {
+		return nil, errors.New("requête refusée : " + p.Message)
+	}
+	if res.Error != "" {
+		return nil, errors.New("requête refusée : " + res.Error)
+	}
+	series := []map[string]any{}
+	for _, f := range res.Frames {
+		vals := f.Data.Values
+		for i := 1; i < len(f.Schema.Fields) && i < len(vals) && len(vals) > 0; i++ {
+			fld := f.Schema.Fields[i]
+			if fld.Type != "number" {
+				continue
+			}
+			metric := map[string]string{"field": fld.Name}
+			for k, v := range fld.Labels {
+				metric[k] = v
+			}
+			pts := [][2]float64{}
+			for j := range vals[i] {
+				v, ok1 := vals[i][j].(float64)
+				t, ok2 := vals[0][j].(float64)
+				if ok1 && ok2 {
+					pts = append(pts, [2]float64{t / 1000, v})
+				}
+			}
+			item := map[string]any{"metric": metric}
+			if isRange {
+				item["points"] = pts
+			} else if len(pts) > 0 {
+				item["value"] = pts[len(pts)-1][1]
+			} else {
+				continue
+			}
+			series = append(series, item)
+		}
+	}
+	return json.Marshal(map[string]any{"series": series})
 }
 
 // simplifyProm transforme la réponse Prometheus en {series:[{metric, value | points}]}.

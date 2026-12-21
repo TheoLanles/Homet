@@ -1,27 +1,30 @@
-// Widgets alimentés par Grafana (requêtes PromQL via une source Prometheus).
+// Widgets alimentés par Grafana : InfluxDB (Telegraf, InfluxQL ou Flux) ou Prometheus (PromQL).
 //
 // 1. Réglages > Grafana : adresse et jeton (compte de service, rôle « Viewer »). Le jeton est gardé
 //    côté serveur (data/grafana.json) et n'arrive jamais dans le navigateur ni dans ce fichier.
 // 2. Ci-dessous : une ligne par widget (une case de l'en-tête chacun). Seul `query` est obligatoire.
 //
 //    title     libellé court affiché au-dessus de la valeur
-//    query     requête PromQL (la première série renvoyée est affichée)
+//    query     requête InfluxQL / Flux / PromQL (la première série renvoyée est affichée).
+//              InfluxQL : garde $timeFilter et $__interval, Grafana les remplace.
 //    unit      suffixe : '%', ' Mo/s', ' °C'…
 //    decimals  nombre de décimales (0 par défaut)
 //    scale     multiplicateur appliqué à la valeur (ex. 1/1e6 pour passer des octets aux Mo)
 //    graph     minutes d'historique à tracer en courbe ; absent = valeur seule
 //    refresh   secondes entre deux mises à jour (30 par défaut)
-//    ds        uid de la source de données ; absent = première source Prometheus de Grafana
-// Exemples à copier dans la liste (nécessitent node_exporter) :
-//   { title: 'CPU', query: '100 - avg(rate(node_cpu_seconds_total{mode="idle"}[2m])) * 100', unit: '%', graph: 60 },
-//   { title: 'Mémoire', query: '100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)', unit: '%', graph: 60 },
+//    ds        uid de la source de données ; absent = première source InfluxDB ou Prometheus de Grafana
+//    type      'influxdb' ou 'prometheus', seulement si le jeton ne peut pas lister les sources
+// Exemples Telegraf + InfluxDB (InfluxQL), à copier dans la liste :
+//   { title: 'CPU', query: 'SELECT 100 - mean("usage_idle") FROM "cpu" WHERE "cpu" = \'cpu-total\' AND $timeFilter GROUP BY time($__interval) fill(null)', unit: '%', graph: 60 },
+//   { title: 'Mémoire', query: 'SELECT mean("used_percent") FROM "mem" WHERE $timeFilter GROUP BY time($__interval) fill(null)', unit: '%', graph: 60 },
+//   { title: 'Disque /', query: 'SELECT last("used_percent") FROM "disk" WHERE "path" = \'/\' AND $timeFilter', unit: '%' },
 const WIDGETS = [
 ];
 
 Homet.plugin({
   id: 'grafana',
   name: 'Grafana',
-  description: 'Valeurs et courbes tirées de Grafana (PromQL)',
+  description: 'Valeurs et courbes tirées de Grafana (InfluxDB, Prometheus)',
   version: '1.0',
   setup(ctx) {
     const { el } = ctx.ui;
@@ -58,6 +61,7 @@ Homet.plugin({
             if (document.hidden && !force) return;
             const q = new URLSearchParams({ query: w.query });
             if (w.ds) q.set('ds', w.ds);
+            if (w.type) q.set('type', w.type);
             if (w.graph) q.set('minutes', w.graph);
             try {
               const { series } = await api('/query?' + q);

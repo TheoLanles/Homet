@@ -98,7 +98,7 @@ Les fichiers dont le nom commence par `_` sont ignorés. Chaque plugin se désac
 
 ## Grafana
 
-Le plugin `plugins/grafana.js` affiche des valeurs et des courbes tirées de Grafana, via une source Prometheus. Le serveur Go ([`grafana.go`](grafana.go)) fait les appels : le jeton reste côté serveur (`data/grafana.json`) et n'est jamais envoyé au navigateur.
+Le plugin `plugins/grafana.js` affiche des valeurs et des courbes tirées de Grafana, via une source InfluxDB (Telegraf, InfluxQL ou Flux) ou Prometheus. Le serveur Go ([`grafana.go`](grafana.go)) fait les appels : le jeton reste côté serveur (`data/grafana.json`) et n'est jamais envoyé au navigateur.
 
 1. Dans Grafana, crée un compte de service (rôle **Viewer**) et un jeton.
 2. Dans Homet : Réglages > Grafana, renseigne l'adresse et le jeton, puis « Enregistrer et tester ».
@@ -106,16 +106,16 @@ Le plugin `plugins/grafana.js` affiche des valeurs et des courbes tirées de Gra
 
 ```js
 const WIDGETS = [
-  { title: 'CPU', query: '100 - avg(rate(node_cpu_seconds_total{mode="idle"}[2m])) * 100', unit: '%', graph: 60 },
+  { title: 'CPU', query: 'SELECT 100 - mean("usage_idle") FROM "cpu" WHERE "cpu" = \'cpu-total\' AND $timeFilter GROUP BY time($__interval) fill(null)', unit: '%', graph: 60 },
 ];
 ```
 
 | Champ | |
 |---|---|
-| `query` | requête PromQL (obligatoire), la première série est affichée |
+| `query` | requête InfluxQL, Flux ou PromQL (obligatoire), la première série est affichée ; en InfluxQL garde `$timeFilter` et `$__interval` |
 | `title`, `unit`, `decimals`, `scale` | libellé, suffixe, décimales, multiplicateur |
 | `graph` | minutes d'historique tracées en courbe (sinon valeur seule) |
-| `refresh`, `ds` | secondes entre deux mises à jour, uid de la source (sinon la première Prometheus) |
+| `refresh`, `ds`, `type` | secondes entre deux mises à jour, uid de la source (sinon la première InfluxDB ou Prometheus), `'influxdb'`/`'prometheus'` si le jeton ne peut pas lister les sources |
 
 API du serveur : `GET /api/grafana/query?query=…&minutes=…&ds=…`, `GET /api/grafana/datasources`.
 
@@ -123,7 +123,7 @@ API du serveur : `GET /api/grafana/query?query=…&minutes=…&ds=…`, `GET /ap
 
 ```
 main.go          serveur (API, stockage, icônes, tests d'état)
-grafana.go       passerelle Grafana (PromQL)
+grafana.go       passerelle Grafana (InfluxDB, Prometheus)
 web/             interface (index.html, style.css, ui.js, app.js)
 plugins/         plugins JS
 deploy/          installation et déploiement sur Debian
