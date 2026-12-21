@@ -30,7 +30,7 @@ const WIDGETS = [
     query: `from(bucket: "network")
   |> range(start: v.timeRangeStart, stop: v.timeRangeStop)
   |> filter(fn: (r) => r._measurement == "interface")
-  |> filter(fn: (r) => r.ifDescr =~ /Port: 1/)
+  |> filter(fn: (r) => r.ifDescr =~ /^Slot: 0 Port: 1 /)
   |> filter(fn: (r) => r._field == "ifInOctets" or r._field == "ifOutOctets")
   |> derivative(unit: 1s, nonNegative: true)
   |> map(fn: (r) => ({
