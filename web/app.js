@@ -8,7 +8,6 @@
   const state = { settings: null, categories: [], apps: [], editing: false, query: '', status: {} };
   const listeners = {};
   const registry = [];          // plugins déclarés
-  const widgetHost = $('top-widgets');
   // 4 cases dans l'en-tête ; en mode édition, on y glisse les widgets des plugins.
   const SLOTS = 4;
   const slotEls = Array.from({ length: SLOTS }, (_, i) => {
@@ -16,7 +15,7 @@
     s.addEventListener('dragover', e => { if (dragWidget) { e.preventDefault(); s.classList.add('drop'); } });
     s.addEventListener('dragleave', () => s.classList.remove('drop'));
     s.addEventListener('drop', e => { e.preventDefault(); s.classList.remove('drop'); if (dragWidget) placeWidget(dragWidget, i); });
-    widgetHost.append(s);
+    $(i < SLOTS / 2 ? 'widgets-l' : 'widgets-r').append(s);   // cases 0-1 à gauche (près du nom), 2-3 à droite
     return s;
   });
   let dragWidget = null;
