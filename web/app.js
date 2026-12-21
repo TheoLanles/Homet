@@ -732,7 +732,7 @@
       const issuer = field({ label: 'Émetteur (URL du fournisseur)', value: c.issuer || '', placeholder: 'https://auth.exemple.org/application/o/homet/' });
       const id = field({ label: 'Identifiant client', value: c.clientId || '' });
       const secret = field({ label: 'Secret client', type: 'password', placeholder: data.hasSecret ? 'Enregistré, laisser vide pour le garder' : '', attrs: { autocomplete: 'off' } });
-      const users = field({ label: 'Comptes autorisés (vide = tous)', value: c.users || '', placeholder: 'theo, moi@exemple.org' });
+      const groups = field({ label: 'Groupes autorisés (vide = tous)', value: c.groups || '', placeholder: 'authentik Admins, homet', hint: c.users && !c.groups ? 'Ancienne liste de comptes encore appliquée : ' + c.users : '' });
       let autoLogin = c.issuer ? !!c.auto : true;
       const put = async body => {
         const r = await fetch('/api/oidc', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -741,13 +741,13 @@
       };
       show();
       box.append(el('div', { class: 'set-cols' },
-        el('div', {}, issuer.root, id.root, secret.root, users.root),
+        el('div', {}, issuer.root, id.root, secret.root, groups.root),
         el('div', {}, url.root,
           el('p', { class: 'set-note', style: { marginBottom: '4px' } }, 'URI de redirection à copier dans Authentik'), callback,
           el('div', { class: 'set-actions', style: { marginBottom: '16px' } }, button({ label: 'Copier', onClick: () => copy(callback) })),
           toggle({ label: 'Connexion automatique si ta session Authentik est ouverte', checked: autoLogin, onChange: v => { autoLogin = v; } }).root,
           el('div', { class: 'set-actions', style: { marginTop: '16px' } },
-            button({ label: on ? 'Enregistrer' : 'Activer', variant: 'primary', onClick: () => put({ url: url.input.value, issuer: issuer.input.value, clientId: id.input.value, clientSecret: secret.input.value, users: users.input.value, auto: autoLogin }) }),
+            button({ label: on ? 'Enregistrer' : 'Activer', variant: 'primary', onClick: () => put({ url: url.input.value, issuer: issuer.input.value, clientId: id.input.value, clientSecret: secret.input.value, groups: groups.input.value, auto: autoLogin }) }),
             on ? button({ label: 'Désactiver', variant: 'danger', onClick: async () => { if (await confirm('Désactiver la connexion OpenID ?', { okLabel: 'Désactiver', danger: true })) put({ issuer: '' }); } }) : ''))));
     });
     return box;

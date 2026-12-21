@@ -67,7 +67,7 @@ En plus du mot de passe, qui reste le secours, Homet accepte une connexion OpenI
 
 Une fois configuré, le cadenas envoie directement vers Authentik. Le mot de passe de secours se saisit sur `/login` (ex. `https://homet.exemple.org/login`).
 
-Avec « Connexion automatique », ouvrir Homet te connecte sans écran si ta session Authentik est déjà ouverte ; sinon la page reste en consultation. Sans liste de comptes autorisés, tout compte qu'Authentik laisse entrer dans l'application peut modifier Homet. L'émetteur doit être en HTTPS.
+Avec « Connexion automatique », ouvrir Homet te connecte sans écran si ta session Authentik est déjà ouverte ; sinon la page reste en consultation. « Groupes autorisés » limite la modification aux membres de ces groupes Authentik (noms séparés par des virgules) ; vide, tout compte qu'Authentik laisse entrer dans l'application peut modifier Homet. L'émetteur doit être en HTTPS.
 
 ## Sauvegardes
 

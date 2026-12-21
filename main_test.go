@@ -275,7 +275,7 @@ func TestOIDCLogin(t *testing.T) {
 			writeJSON(w, 200, map[string]string{"issuer": idp.URL, "authorization_endpoint": idp.URL + "/auth", "token_endpoint": idp.URL + "/token"})
 			return
 		}
-		claims, _ := json.Marshal(map[string]any{"iss": idp.URL, "aud": audience, "exp": time.Now().Add(time.Minute).Unix(), "nonce": nonce, "preferred_username": "theo"})
+		claims, _ := json.Marshal(map[string]any{"iss": idp.URL, "aud": audience, "exp": time.Now().Add(time.Minute).Unix(), "nonce": nonce, "preferred_username": "theo", "groups": []string{"Homet Admins"}})
 		writeJSON(w, 200, map[string]string{"id_token": "x." + base64.RawURLEncoding.EncodeToString(claims) + ".y"})
 	}))
 	defer idp.Close()
@@ -303,9 +303,9 @@ func TestOIDCLogin(t *testing.T) {
 		t.Error("/login doit rester la page du mot de passe de secours")
 	}
 	// login renvoie vers le fournisseur ; callback ouvre la session
-	flow := func(users string, tamper bool) bool {
+	flow := func(groups string, tamper bool) bool {
 		c, _ := s.oidcLoad()
-		c.Users = users
+		c.Groups = groups
 		b, _ := json.Marshal(c)
 		if err := os.WriteFile(s.oidcPath(), b, 0o600); err != nil {
 			t.Fatal(err)
@@ -328,11 +328,11 @@ func TestOIDCLogin(t *testing.T) {
 		}
 		return false
 	}
-	if !flow("", false) || !flow("theo", false) {
+	if !flow("", false) || !flow("autres, homet admins", false) {
 		t.Error("connexion refusée à tort")
 	}
 	if flow("quelquun", false) {
-		t.Error("utilisateur non autorisé connecté")
+		t.Error("compte hors des groupes connecté")
 	}
 	if flow("", true) {
 		t.Error("état falsifié accepté")

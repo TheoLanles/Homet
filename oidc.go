@@ -3,7 +3,7 @@ package main
 // Connexion OpenID Connect (Authentik…), en plus du mot de passe d'édition qui reste le secours.
 //
 //	GET  /api/oidc            -> réglages (sans le secret)        session requise
-//	PUT  /api/oidc            -> {url, issuer, clientId, clientSecret, users, auto}   issuer vide = désactiver
+//	PUT  /api/oidc            -> {url, issuer, clientId, clientSecret, groups, auto}   issuer vide = désactiver
 //	GET  /api/oidc/login      -> redirige vers le fournisseur (?silent=1 : sans écran de connexion)
 //	GET  /api/oidc/callback   -> retour du fournisseur, ouvre la session
 //
@@ -37,8 +37,9 @@ type oidcConfig struct {
 	Issuer       string `json:"issuer"` // ex. https://auth.example/application/o/homet/
 	ClientID     string `json:"clientId"`
 	ClientSecret string `json:"clientSecret"`
-	Users        string `json:"users"` // identifiants ou e-mails autorisés, vide = tous ceux du fournisseur
-	Auto         bool   `json:"auto"`  // connexion silencieuse à l'ouverture de la page
+	Groups       string `json:"groups"`          // groupes autorisés (virgules), vide = tous ceux du fournisseur
+	Users        string `json:"users,omitempty"` // ancien réglage : reste appliqué tant qu'aucun groupe n'est saisi
+	Auto         bool   `json:"auto"`            // connexion silencieuse à l'ouverture de la page
 }
 
 type oidcEndpoints struct {
@@ -261,7 +262,7 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		s.oidcFail(w, r, silent, err.Error())
 		return
 	}
-	if !allowed(c.Users, who) {
+	if !allowed(c, who) {
 		s.oidcFail(w, r, silent, "ce compte n'est pas autorisé à modifier Homet")
 		return
 	}
@@ -270,13 +271,14 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 }
 
 type oidcClaims struct {
-	Issuer   string `json:"iss"`
-	Audience any    `json:"aud"`
-	Expiry   int64  `json:"exp"`
-	Nonce    string `json:"nonce"`
-	Subject  string `json:"sub"`
-	Username string `json:"preferred_username"`
-	Email    string `json:"email"`
+	Issuer   string   `json:"iss"`
+	Audience any      `json:"aud"`
+	Expiry   int64    `json:"exp"`
+	Nonce    string   `json:"nonce"`
+	Subject  string   `json:"sub"`
+	Username string   `json:"preferred_username"`
+	Email    string   `json:"email"`
+	Groups   []string `json:"groups"`
 }
 
 func exchange(ctx context.Context, c oidcConfig, code, verifier, nonce string) (oidcClaims, error) {
@@ -323,14 +325,27 @@ func exchange(ctx context.Context, c oidcConfig, code, verifier, nonce string) (
 	return claims, nil
 }
 
-func allowed(users string, who oidcClaims) bool {
-	list := strings.FieldsFunc(users, func(r rune) bool { return r == ',' || r == ' ' || r == ';' || r == '\n' })
-	if len(list) == 0 {
+// allowed : membre d'un des groupes saisis. Les noms de groupes peuvent contenir des espaces.
+func allowed(c oidcConfig, who oidcClaims) bool {
+	split := func(list string) []string {
+		out := []string{}
+		for _, v := range strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ';' || r == '\n' }) {
+			if v = strings.TrimSpace(v); v != "" {
+				out = append(out, v)
+			}
+		}
+		return out
+	}
+	want, have := split(c.Groups), who.Groups
+	if len(want) == 0 {
+		want, have = split(c.Users), []string{who.Username, who.Email, who.Subject}
+	}
+	if len(want) == 0 {
 		return true
 	}
-	for _, u := range list {
-		for _, have := range []string{who.Username, who.Email, who.Subject} {
-			if have != "" && strings.EqualFold(u, have) {
+	for _, w := range want {
+		for _, h := range have {
+			if h != "" && strings.EqualFold(w, h) {
 				return true
 			}
 		}
