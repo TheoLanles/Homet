@@ -683,7 +683,7 @@
       el('div', { class: 'set-actions' },
         button({ label: auth.enabled ? 'Changer le mot de passe' : 'Protéger par mot de passe', variant: 'primary', onClick: apply }),
         auth.enabled ? button({ label: 'Retirer', variant: 'danger', onClick: remove }) : '',
-        auth.enabled ? button({ label: 'Se déconnecter', onClick: async () => { await post('/api/auth/logout'); location.reload(); } }) : ''),
+        auth.enabled ? button({ label: 'Verrouiller', onClick: async () => { await post('/api/auth/logout'); location.reload(); } }) : ''),
     ];
   }
 
