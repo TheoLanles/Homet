@@ -4,8 +4,9 @@ Homet.plugin({
   id: 'temperature',
   name: 'Température',
   description: 'Température du capteur DHT11 (ESP32), valeur actuelle',
-  version: '1.1',
+  version: '1.2',
   setup(ctx) {
+    const TITLE = 'Chambre'; // libellé au-dessus de la valeur
     const MINUTES = 360;    // période du min et du max affichés au survol
     const REFRESH = 60;     // secondes entre deux mises à jour
     const QUERY = `from(bucket: "network")
@@ -23,7 +24,8 @@ Homet.plugin({
       title: 'Température',
       render(root) {
         const value = el('div', { style: 'font:500 20px/24px var(--mono);font-variant-numeric:tabular-nums;color:var(--text)' }, '…');
-        root.append(value);
+        const label = el('div', { style: 'font:12px/16px var(--font);color:var(--text-3)' }, TITLE);
+        root.append(el('div', { style: 'text-align:center' }, label, value));
 
         async function refresh(force) {
           if (document.hidden && !force) return;
