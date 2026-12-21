@@ -1,0 +1,112 @@
+<p align="center">
+  <img src="assets/logo.svg" alt="Homet" width="96" height="96">
+</p>
+
+<h1 align="center">Homet</h1>
+
+<p align="center">
+  Tableau de bord de liens pour homelab.<br>
+  Go (bibliothèque standard) + HTML/CSS/JS, un seul binaire, sans login, sans dépendance.
+</p>
+
+---
+
+## Fonctionnalités
+
+- **Thème** sombre par défaut, clair ou automatique, couleur d'accent au choix (sélecteur de couleur intégré).
+- **Fond personnalisable** : aucun, couleur, dégradé ou image (URL ou téléversement), avec flou et assombrissement. Le premier affichage montre une miniature floue de l'image pour éviter tout clignotement.
+- **Catégories** gérées à part (création, renommage, ordre), applis réorganisables par glisser-déposer.
+- **Icônes automatiques** depuis [Dashboard Icons](https://dashboardicons.com/) à partir du nom de l'appli, avec sélecteur. Le serveur les télécharge une fois et les garde dans `data/icons` (le navigateur ne contacte aucun tiers). Sinon : favicon du site, puis lettre.
+- **État des applis** : pastille en ligne / hors ligne, **latence en ms**, code HTTP et raison de l'échec au survol, test HTTP ou **TCP**, adresse de test personnalisée par appli.
+- **Recherche** rapide (touche `/`).
+- **Plugins JS** dans le dossier `plugins/`, qui réutilisent les composants d'interface de Homet.
+- **Tout se désactive** dans les réglages : pastille, latence, détails, icônes automatiques, barre de recherche, description, ouverture dans un nouvel onglet…
+- **Export / import** de la configuration en JSON.
+
+## Lancer
+
+```powershell
+go run .            # http://localhost:8787
+air                 # mode dev avec rechargement automatique (voir .air.toml)
+```
+
+Options (argument ou variable d'environnement) :
+
+| Argument | Variable | Défaut | |
+|---|---|---|---|
+| `-port` | `HOMET_PORT` | `8787` | port HTTP |
+| `-host` | `HOMET_HOST` | `0.0.0.0` | adresse d'écoute |
+| `-data` | `HOMET_DATA` | `data` | config, images téléversées, icônes en cache |
+| `-plugins` | `HOMET_PLUGINS` | `plugins` | dossier des plugins |
+
+L'interface est embarquée dans le binaire (`web/`). Les plugins sont lus sur le disque à chaque chargement de page : pas besoin de recompiler pour en ajouter.
+
+## Sécurité
+
+**Homet n'a pas d'authentification** : toute personne qui peut l'atteindre peut modifier le tableau de bord et téléverser des images. À réserver à un réseau de confiance, ou à placer derrière un reverse proxy avec mot de passe, un VPN (WireGuard, Tailscale) ou un tunnel SSH. Ne le redirige pas vers Internet tel quel.
+
+Les tests d'état ne contactent que les adresses enregistrées dans la configuration. Les certificats TLS auto-signés sont acceptés par défaut pour ces tests (option « Vérifier les certificats TLS » dans les réglages).
+
+## Déployer sur un serveur Debian
+
+Le dossier [`deploy/`](deploy/) contient de quoi installer Homet comme service systemd, avec un utilisateur SSH dédié au déploiement :
+
+1. Sur le serveur, une seule fois, en root :
+   ```bash
+   sudo bash setup-vps.sh "ssh-ed25519 AAAA... homet-deploy"
+   ```
+   Cela crée l'utilisateur `deploy` (clé SSH uniquement, sudo limité au redémarrage du service), l'utilisateur système `homet`, `/opt/homet`, `/var/lib/homet` et le service `homet`. Le service écoute sur `127.0.0.1` par défaut ; pour tout le réseau local, lance le script avec `HOMET_HOST=0.0.0.0`.
+2. Depuis ton PC (Windows / PowerShell) :
+   ```powershell
+   .\deploy\deploy.ps1 -Server 192.168.1.10
+   ```
+   Compile pour Linux (`-Arch arm64` si besoin), envoie le binaire et les plugins, redémarre le service et vérifie qu'il tourne.
+
+Le numéro de version est dans le fichier [`VERSION`](VERSION) ; la date de build est ajoutée au déploiement. Les deux apparaissent en haut des réglages.
+
+## Écrire un plugin
+
+Un fichier `plugins/mon-plugin.js` :
+
+```js
+Homet.plugin({
+  id: 'mon-plugin',          // unique
+  name: 'Mon plugin',
+  description: 'Ce que ça fait',
+  version: '1.0',
+  setup(ctx) {
+    ctx.addWidget({
+      title: 'Bonjour',
+      render(body) { body.append(ctx.ui.el('p', {}, 'Salut')); },
+    });
+  },
+});
+```
+
+| `ctx` | |
+|---|---|
+| `ctx.ui` | composants de Homet : `el`, `icon`, `button`, `iconButton`, `field`, `select`, `range`, `toggle`, `colorField`, `card`, `modal`, `confirm`, `toast` |
+| `ctx.addWidget({title, actions, render(body)})` | carte en haut de page |
+| `ctx.addTopAction({icon, title, onClick})` | bouton dans l'en-tête |
+| `ctx.addSettings({title, render(box)})` | section dans les réglages |
+| `ctx.storage.get(clé, défaut)` / `.set(clé, valeur)` | données persistées côté serveur |
+| `ctx.apps`, `ctx.settings` | état courant (lecture) |
+| `ctx.on('apps' \| 'settings' \| 'ready', fn)` | événements |
+| `ctx.toast(message, 'info' \| 'ok' \| 'error')` | notification |
+
+Les fichiers dont le nom commence par `_` sont ignorés. Chaque plugin se désactive depuis les réglages.
+
+## Structure
+
+```
+main.go          serveur (API, stockage, icônes, tests d'état)
+web/             interface (index.html, style.css, ui.js, app.js)
+plugins/         plugins JS
+deploy/          installation et déploiement sur Debian
+assets/          logo
+data/            config et fichiers téléversés (créé au lancement, non versionné)
+```
+
+## Crédits
+
+Les icônes proviennent de [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons). Les pictogrammes de l'interface sont tirés de [Lucide](https://lucide.dev/) (licence ISC).

@@ -1,0 +1,630 @@
+/* Homet — logique principale. */
+(function () {
+  'use strict';
+  const H = window.Homet;
+  const { el, icon, button, iconButton, field, select, range, toggle, colorField, card, modal, confirm, toast } = H.ui;
+  const $ = id => document.getElementById(id);
+
+  const state = { settings: null, categories: [], apps: [], editing: false, query: '', status: {} };
+  const listeners = {};
+  const registry = [];          // plugins déclarés
+  const widgetHost = $('widgets');
+  const topActions = $('top-actions');
+  const pluginSettings = [];    // sections de réglages ajoutées par des plugins
+
+  const ACCENTS = ['#e8a33d', '#e0644f', '#d4577b', '#4fa3a5', '#5b8def', '#7dbb5a', '#a78bfa', '#c9c2b8'];
+
+  /* ---------- événements ---------- */
+  H.on = (ev, fn) => { (listeners[ev] ||= []).push(fn); };
+  const emit = (ev, data) => (listeners[ev] || []).forEach(fn => { try { fn(data); } catch (e) { console.error('[homet] listener', ev, e); } });
+
+  /* ---------- persistance ---------- */
+  let saveTimer;
+  function save() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(async () => {
+      try {
+        const r = await fetch('/api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: state.settings, categories: state.categories, apps: state.apps }) });
+        if (!r.ok) throw new Error((await r.json()).error || r.statusText);
+      } catch (e) { toast('Sauvegarde impossible : ' + e.message, 'error'); }
+    }, 250);
+  }
+
+  async function upload(file) {
+    const fd = new FormData();
+    fd.append('file', file);
+    const r = await fetch('/api/upload', { method: 'POST', body: fd });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || 'échec');
+    return j.url;
+  }
+
+  /* ---------- thème / fond / accent ---------- */
+  const mq = matchMedia('(prefers-color-scheme: light)');
+  const resolvedTheme = () => state.settings.theme === 'auto' ? (mq.matches ? 'light' : 'dark') : state.settings.theme;
+  mq.addEventListener('change', () => { if (state.settings && state.settings.theme === 'auto') applySettings(); });
+
+  function inkFor(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    const l = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+    return l > 0.6 ? '#1a1305' : '#ffffff';
+  }
+
+  let lastBgImage = null;
+  function clearPlaceholder() {
+    const root = document.documentElement;
+    if (!root.classList.contains('bg-ph')) return;
+    root.classList.remove('bg-ph'); root.style.background = '';
+  }
+  function bgReady(url, im) {
+    if (lastBgImage !== url) return;
+    $('bg').classList.remove('is-loading');
+    try { // couleur moyenne, utilisée en secours au prochain chargement si aucune miniature n'est disponible
+      const cv = document.createElement('canvas'); cv.width = cv.height = 1;
+      const cx = cv.getContext('2d'); cx.drawImage(im, 0, 0, 1, 1);
+      const [r, g, bl] = cx.getImageData(0, 0, 1, 1).data;
+      localStorage.setItem('homet.bgavg:' + url, 'rgb(' + r + ',' + g + ',' + bl + ')');
+    } catch {}
+    setTimeout(clearPlaceholder, 450); // après le fondu
+  }
+
+  function applySettings() {
+    const s = state.settings, b = s.background, theme = resolvedTheme();
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem('homet.theme', s.theme); } catch {}
+    document.documentElement.style.setProperty('--accent', s.accent);
+    document.documentElement.style.setProperty('--accent-ink', inkFor(s.accent));
+    $('brand-name').textContent = s.name;
+    $('search').closest('.search').hidden = !!s.hideSearch;
+    // L'icône d'onglet reprend l'accent choisi (même glyphe que favicon.svg).
+    const glyph = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="' + s.accent + '"><rect x="4" y="4" width="12" height="12" rx="3"/><rect x="20" y="4" width="8" height="12" rx="3"/><rect x="4" y="20" width="12" height="8" rx="3"/><circle cx="24" cy="24" r="4"/></svg>';
+    // Chrome ignore un changement de href : on remplace l'élément <link>.
+    document.querySelectorAll('link[rel~="icon"]').forEach(n => n.remove());
+    document.head.append(el('link', { rel: 'icon', type: 'image/svg+xml', href: 'data:image/svg+xml,' + encodeURIComponent(glyph) }));
+    document.title = s.name;
+
+    const bg = $('bg'), light = theme === 'light';
+    const c1 = (light ? b.color1l : b.color1) || b.color1, c2 = (light ? b.color2l : b.color2) || b.color2;
+    bg.style.cssText = '';
+    if (b.type === 'color') bg.style.background = c1;
+    else if (b.type === 'gradient') bg.style.background = `linear-gradient(${b.angle}deg, ${c1}, ${c2})`;
+    else if (b.type === 'image' && b.image) {
+      const blur = Math.max(0, b.blur | 0);
+      bg.style.background = `${c1} url("${b.image.replace(/"/g, '%22')}") center / cover no-repeat`;
+      if (blur) { bg.style.filter = `blur(${blur}px)`; bg.style.inset = `${-blur * 2}px`; }
+      // Nouvelle image : fondu depuis la miniature floue dès qu'elle est décodée (pas à chaque réglage de flou).
+      if (lastBgImage !== b.image) {
+        lastBgImage = b.image;
+        bg.classList.add('is-loading');
+        const im = new Image(); im.src = b.image;
+        (im.decode ? im.decode() : Promise.resolve()).catch(() => {}).then(() => bgReady(b.image, im));
+      }
+    } else { lastBgImage = null; bg.classList.remove('is-loading'); clearPlaceholder(); }
+    emit('settings', s);
+  }
+
+  /* ---------- tuiles ---------- */
+  const safeUrl = u => /^https?:\/\//i.test(u) ? u : '#';
+
+  const slugify = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+  /** Sources d'icône essayées dans l'ordre : choix explicite, Dashboard Icons (nom de l'appli), favicon du site. */
+  function iconSources(app) {
+    const list = [], ic = (app.icon || '').trim();
+    if (ic.startsWith('di:')) list.push('/api/icon/' + encodeURIComponent(ic.slice(3)));
+    else if (ic) list.push(ic);
+    else {
+      if (!state.settings.noDashboardIcons) { const slug = slugify(app.name); if (slug) list.push('/api/icon/' + slug); }
+      try { list.push(new URL(app.url).origin + '/favicon.ico'); } catch {}
+    }
+    return list;
+  }
+
+  /** Uniformise la taille visuelle des icônes : on mesure la zone réellement dessinée (hors marges
+   *  transparentes) et on la recadre pour qu'elle remplisse toujours la même place, centrée.
+   *  Ne marche que pour les images du même site (/api/icon, envois) ; un favicon externe reste tel quel. */
+  const fitCache = new Map();
+  function fitIcon(img) {
+    const key = img.currentSrc || img.src;
+    let t = fitCache.get(key);
+    if (t === undefined) {
+      t = null;
+      try {
+        const S = 64, cv = document.createElement('canvas'); cv.width = cv.height = S;
+        const cx = cv.getContext('2d', { willReadFrequently: true });
+        const nw = img.naturalWidth || S, nh = img.naturalHeight || S, k = Math.min(S / nw, S / nh);
+        cx.drawImage(img, (S - nw * k) / 2, (S - nh * k) / 2, nw * k, nh * k);
+        const d = cx.getImageData(0, 0, S, S).data;
+        let x0 = S, y0 = S, x1 = -1, y1 = -1;
+        for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+          if (d[(y * S + x) * 4 + 3] > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        }
+        if (x1 >= 0) {
+          const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+          t = { s: Math.min(1.6, Math.max(0.7, 1.0 * S / Math.max(bw, bh))),
+                x: -((x0 + x1 + 1) / 2 - S / 2) / S * 100, y: -((y0 + y1 + 1) / 2 - S / 2) / S * 100 };
+        }
+      } catch {}
+      fitCache.set(key, t);
+    }
+    if (t) img.style.transform = 'scale(' + t.s.toFixed(3) + ') translate(' + t.x.toFixed(2) + '%, ' + t.y.toFixed(2) + '%)';
+  }
+
+  function iconFor(app) {
+    const box = el('span', { class: 'ico' });
+    const sources = iconSources(app);
+    const letter = () => { box.replaceChildren(); box.classList.add('is-letter'); box.textContent = (app.name.trim()[0] || '?').toUpperCase(); };
+    const next = () => {
+      const src = sources.shift();
+      if (!src) return letter();
+      const img = el('img', { src, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' });
+      img.addEventListener('error', () => { img.remove(); next(); });
+      img.addEventListener('load', () => fitIcon(img));
+      box.append(img);
+    };
+    next();
+    return box;
+  }
+
+  /* ---------- sélecteur Dashboard Icons ---------- */
+  let iconIndex = null;
+  async function loadIconIndex() {
+    if (!iconIndex) { try { iconIndex = await (await fetch('/api/icons')).json(); } catch { iconIndex = []; } }
+    return iconIndex;
+  }
+  function pickIcon(initial) {
+    return new Promise(resolve => {
+      let done = false, names = [];
+      const finish = v => { if (!done) { done = true; resolve(v); } };
+      const grid = el('div', { class: 'icon-grid' });
+      const status = el('p', { class: 'hint' }, 'Chargement…');
+      const q = field({ label: 'Rechercher', value: initial, onInput: () => draw() });
+      function draw() {
+        const t = slugify(q.input.value);
+        const list = t ? [...names.filter(n => n.startsWith(t)), ...names.filter(n => !n.startsWith(t) && n.includes(t))] : names;
+        grid.replaceChildren(...list.slice(0, 60).map(n =>
+          el('button', { type: 'button', class: 'icon-cell', title: n, onClick: () => { finish(n); m.close(); } },
+            el('img', { src: '/api/icon/' + n, alt: '', loading: 'lazy' }), el('span', {}, n))));
+        status.textContent = names.length ? list.length + (list.length > 1 ? ' résultats' : ' résultat') + (list.length > 60 ? ' (60 affichés)' : '') : 'Liste indisponible (serveur hors ligne ?)';
+      }
+      const m = modal({
+        title: 'Dashboard Icons', wide: true, onClose: () => finish(null),
+        body: [q.root, status, grid, el('p', { class: 'hint' }, 'Source : dashboardicons.com')],
+        actions: [button({ label: 'Fermer', variant: 'ghost', onClick: () => m.close() })],
+      });
+      loadIconIndex().then(n => { names = n; draw(); });
+    });
+  }
+
+  /** Résumé lisible d'un résultat de test : « HTTP 200 · 42 ms », « connexion refusée »… */
+  function describeStatus(r) {
+    if (!r) return '';
+    if (r.up) return (r.code ? 'HTTP ' + r.code : 'TCP') + ' · ' + r.ms + ' ms';
+    return (r.error || 'injoignable') + (r.code ? ' (HTTP ' + r.code + ')' : '');
+  }
+  function paintStatus(root, id) {
+    const r = state.status[id];
+    const dot = root.querySelector('[data-dot]'), lat = root.querySelector('[data-lat]'), row = root.querySelector('.name');
+    const tip = state.settings.noStatusDetails ? '' : describeStatus(r);
+    if (dot) dot.className = 'dot ' + (r ? (r.up ? 'up' : 'down') : '');
+    if (lat) lat.textContent = r && r.up ? r.ms + ' ms' : '';
+    if (row) { if (tip) row.title = tip; else row.removeAttribute('title'); }
+  }
+
+  let dragId = null;
+  function tile(app) {
+    const s = state.settings;
+    const a = el('a', { class: 'tile', href: safeUrl(app.url), dataset: { id: app.id }, title: app.url },
+      iconFor(app),
+      el('span', { class: 'meta' },
+        el('span', { class: 'name' },
+          s.showStatus && app.check !== 'off' && el('i', { class: 'dot' , dataset: { dot: app.id } }),
+          el('span', { class: 'nm' }, app.name),
+          s.showLatency && app.check !== 'off' && el('span', { class: 'lat', dataset: { lat: app.id } })),
+        s.showDescription && app.description && el('span', { class: 'desc' }, app.description)),
+      el('span', { class: 'tools' },
+        iconButton({ icon: 'edit', title: 'Modifier', onClick: e => { e.preventDefault(); e.stopPropagation(); editApp(app); } }),
+        iconButton({ icon: 'trash', title: 'Supprimer', onClick: async e => {
+          e.preventDefault(); e.stopPropagation();
+          if (await confirm(`Supprimer « ${app.name} » ?`, { okLabel: 'Supprimer', danger: true })) {
+            state.apps = state.apps.filter(x => x.id !== app.id); save(); render(); emit('apps', state.apps);
+          }
+        } })));
+    if (s.openInNewTab) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+    paintStatus(a, app.id);
+    if (state.editing) {
+      a.draggable = true;
+      a.addEventListener('click', e => e.preventDefault());
+      // Repère de dépose : un trait entre les tuiles, côté gauche ou droit selon la moitié survolée.
+      const side = e => { const r = a.getBoundingClientRect(); return e.clientX > r.left + r.width / 2 ? 'after' : 'before'; };
+      const clear = () => a.classList.remove('drop-before', 'drop-after');
+      a.addEventListener('dragstart', e => { dragId = app.id; a.classList.add('dragging'); document.body.classList.add('is-dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', app.id); });
+      a.addEventListener('dragend', () => { dragId = null; a.classList.remove('dragging'); document.body.classList.remove('is-dragging'); document.querySelectorAll('.drop-before, .drop-after').forEach(n => n.classList.remove('drop-before', 'drop-after')); });
+      a.addEventListener('dragover', e => {
+        if (!dragId || dragId === app.id) return;
+        e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+        const s = side(e); a.classList.toggle('drop-before', s === 'before'); a.classList.toggle('drop-after', s === 'after');
+      });
+      a.addEventListener('dragleave', e => { if (!a.contains(e.relatedTarget)) clear(); });
+      a.addEventListener('drop', e => { e.preventDefault(); const s = side(e); clear(); moveApp(dragId, app.id, app.category, s === 'after'); });
+    }
+    return a;
+  }
+
+  function moveApp(id, targetId, category, after = false) {
+    const from = state.apps.findIndex(a => a.id === id);
+    if (from < 0) return;
+    const [item] = state.apps.splice(from, 1);
+    item.category = category;
+    const to = targetId ? state.apps.findIndex(a => a.id === targetId) : -1;
+    if (to < 0) state.apps.push(item); else state.apps.splice(to + (after ? 1 : 0), 0, item);
+    save(); render();
+  }
+
+  function matches(app, q) {
+    return `${app.name} ${app.category} ${app.description} ${app.url}`.toLowerCase().includes(q);
+  }
+
+  function render() {
+    const q = state.query.trim().toLowerCase();
+    // groupes dans l'ordre des catégories ; les applis sans catégorie en dernier
+    const byCat = new Map(state.categories.map(c => [c, []])), loose = [];
+    for (const app of state.apps) {
+      if (q && !matches(app, q)) continue;
+      (byCat.get((app.category || '').trim()) || loose).push(app);
+    }
+    const groups = [];   // [titre, applis, valeur de catégorie]
+    for (const [c, apps] of byCat) if (apps.length || (state.editing && !q)) groups.push([c, apps, c]);
+    if (loose.length) groups.push(['Sans catégorie', loose, '']);
+
+    const host = $('groups');
+    host.replaceChildren();
+    host.classList.toggle('editing', state.editing);
+    document.body.classList.toggle('is-editing', state.editing);
+
+    for (const [title, apps, value] of groups) {
+      const grid = el('div', { class: 'grid' }, apps.map(tile));
+      if (state.editing) {
+        const add = el('button', { class: 'tile tile-add', type: 'button', onClick: () => editApp(null, value) }, icon('plus', 16), 'Ajouter');
+        add.addEventListener('dragover', e => { if (dragId) { e.preventDefault(); add.classList.add('drop-before'); } });
+        add.addEventListener('dragleave', e => { if (!add.contains(e.relatedTarget)) add.classList.remove('drop-before'); });
+        add.addEventListener('drop', e => { e.preventDefault(); add.classList.remove('drop-before'); moveApp(dragId, null, value); });
+        grid.append(add);
+      }
+      host.append(el('section', { class: 'group' },
+        el('h2', { class: 'group-title' }, title, el('span', { class: 'count' }, apps.length)), grid));
+    }
+    if (state.editing && !q) {
+      host.append(el('section', { class: 'group' }, el('div', { class: 'grid' },
+        el('button', { class: 'tile tile-add', type: 'button', onClick: openCategories }, icon('folder', 16), 'Gérer les catégories'))));
+    }
+    const first = host.querySelector('.tile:not(.tile-add)');
+    if (q && first) first.classList.add('is-match');
+
+    const empty = $('empty');
+    const none = groups.length === 0;
+    empty.hidden = !none || state.editing;
+    if (none) empty.textContent = q ? `Aucun résultat pour « ${state.query} ».` : 'Aucune appli. Approche la souris du coin en haut à droite et clique sur le crayon pour en ajouter.';
+    refreshTopActions();
+  }
+
+  /* ---------- éditeur d'appli ---------- */
+  function editApp(existing, presetCategory = '') {
+    const app = existing ? { ...existing } : { id: 'app-' + Date.now().toString(36), name: '', url: '', description: '', category: presetCategory, icon: '' };
+    if (!state.categories.includes(app.category)) app.category = '';
+    const name = field({ label: 'Nom', value: app.name, onInput: v => app.name = v });
+    const url = field({ label: 'Adresse', value: app.url, placeholder: 'http://192.168.1.10:8096', onInput: v => app.url = v });
+    const cat = select({ label: 'Catégorie', value: app.category, onChange: v => app.category = v,
+      options: [{ value: '', label: 'Sans catégorie' }, ...state.categories.map(c => ({ value: c, label: c }))] });
+    if (!state.categories.length) cat.root.append(el('small', {}, 'Crée des catégories avec l’icône dossier, en haut à droite.'));
+    const desc = field({ label: 'Description (optionnel)', value: app.description, onInput: v => app.description = v });
+    const ic = field({ label: 'Icône (URL ou di:nom, vide = automatique)', value: app.icon, onInput: v => app.icon = v });
+    const chk = select({ label: 'Vérification d’état', value: app.check || 'http', onChange: v => { app.check = v === 'http' ? '' : v; syncCheck(); },
+      options: [{ value: 'http', label: 'HTTP (adresse de l’appli)' }, { value: 'tcp', label: 'TCP (port ouvert)' }, { value: 'off', label: 'Désactivée' }] });
+    const chkUrl = field({ label: 'Adresse de test (optionnel)', value: app.checkUrl || '', onInput: v => app.checkUrl = v });
+    function syncCheck() {
+      const m = app.check || 'http';
+      chkUrl.root.hidden = m === 'off';
+      chkUrl.input.placeholder = m === 'tcp' ? 'hôte:port, ex. 192.168.1.10:5432' : 'ex. http://192.168.1.10:8096/health';
+    }
+    syncCheck();
+    const file = el('input', { type: 'file', accept: 'image/*', hidden: true });
+    file.addEventListener('change', async () => {
+      if (!file.files[0]) return;
+      try { app.icon = await upload(file.files[0]); ic.input.value = app.icon; } catch (e) { toast(e.message, 'error'); }
+    });
+    const m = modal({
+      title: existing ? 'Modifier l’appli' : 'Nouvelle appli',
+      body: el('form', { onSubmit: e => { e.preventDefault(); submit(); } },
+        name.root, url.root, el('div', { class: 'row' }, cat.root, desc.root),
+        el('div', { class: 'inline' }, ic.root,
+          button({ icon: 'search', title: 'Choisir dans Dashboard Icons', onClick: async () => { const n = await pickIcon(slugify(app.name)); if (n) { app.icon = 'di:' + n; ic.input.value = app.icon; } } }),
+          button({ icon: 'upload', title: 'Téléverser une icône', onClick: () => file.click() }), file),
+        el('div', { class: 'row' }, chk.root, chkUrl.root)),
+      actions: [button({ label: 'Annuler', variant: 'ghost', onClick: () => m.close() }), button({ label: 'Enregistrer', variant: 'primary', onClick: submit })],
+    });
+    function submit() {
+      app.name = app.name.trim();
+      let u = app.url.trim();
+      if (u && !/^[a-z][a-z0-9+.-]*:\/\//i.test(u)) u = 'http://' + u;
+      if (!app.name) return toast('Le nom est requis.', 'error');
+      if (!/^https?:\/\/[^\s/]+/i.test(u)) return toast('Adresse invalide (http:// ou https://).', 'error');
+      app.url = u; app.checkUrl = (app.checkUrl || '').trim(); app.description = app.description.trim(); app.icon = app.icon.trim();
+      const i = state.apps.findIndex(a => a.id === app.id);
+      if (i >= 0) state.apps[i] = app; else state.apps.push(app);
+      save(); m.close(); render(); emit('apps', state.apps);
+    }
+  }
+
+  /* ---------- catégories ---------- */
+  function openCategories() {
+    const list = el('div', { class: 'cat-list' });
+    const nameField = field({ label: 'Nouvelle catégorie', placeholder: 'Médias, Réseau…' });
+    const count = c => state.apps.filter(a => a.category === c).length;
+    const problem = (n, except) => {
+      if (!n) return 'Le nom est vide.';
+      if (n.toLowerCase() === 'sans catégorie') return 'Ce nom est réservé.';
+      if (state.categories.some(c => c !== except && c.toLowerCase() === n.toLowerCase())) return 'Cette catégorie existe déjà.';
+      return null;
+    };
+    const commit = () => { save(); render(); draw(); emit('apps', state.apps); };
+    const arrow = (name, title, disabled, fn) => { const b = iconButton({ icon: name, title, onClick: fn }); b.disabled = disabled; return b; };
+
+    function draw() {
+      list.replaceChildren(...state.categories.map((c, i) => {
+        const input = el('input', { class: 'cat-name', value: c, 'aria-label': 'Nom de la catégorie', spellcheck: false });
+        input.addEventListener('change', () => {
+          const n = input.value.trim(), err = n === c ? null : problem(n, c);
+          if (err) { toast(err, 'error'); input.value = c; return; }
+          if (n === c) return;
+          state.apps.forEach(a => { if (a.category === c) a.category = n; });
+          state.categories[i] = n; commit();
+        });
+        input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
+        const swap = d => { [state.categories[i], state.categories[i + d]] = [state.categories[i + d], state.categories[i]]; commit(); };
+        return el('div', { class: 'cat-row' }, input,
+          el('span', { class: 'cat-count', title: 'Applis' }, count(c)),
+          arrow('up', 'Monter', i === 0, () => swap(-1)),
+          arrow('down', 'Descendre', i === state.categories.length - 1, () => swap(1)),
+          iconButton({ icon: 'trash', title: 'Supprimer', onClick: async () => {
+            const n = count(c);
+            if (n && !(await confirm(`Supprimer « ${c} » ? Ses ${n} applis passeront en « Sans catégorie ».`, { okLabel: 'Supprimer', danger: true }))) return;
+            state.apps.forEach(a => { if (a.category === c) a.category = ''; });
+            state.categories.splice(i, 1); commit();
+          } }));
+      }));
+      if (!state.categories.length) list.append(el('p', { class: 'hint' }, 'Aucune catégorie pour l’instant.'));
+    }
+
+    const form = el('form', { class: 'inline', onSubmit: e => {
+      e.preventDefault();
+      const n = nameField.input.value.trim(), err = problem(n, null);
+      if (err) return toast(err, 'error');
+      state.categories.push(n); nameField.input.value = ''; commit(); nameField.input.focus();
+    } }, nameField.root, button({ label: 'Ajouter', variant: 'primary', type: 'submit' }));
+
+    draw();
+    const m = modal({
+      title: 'Catégories',
+      body: [el('p', { class: 'hint' }, 'L’ordre ici est celui de la page. Renommer une catégorie met à jour ses applis.'), list, form],
+      actions: [button({ label: 'Terminé', variant: 'primary', onClick: () => m.close() })],
+    });
+  }
+
+  /* ---------- réglages ---------- */
+  function versionLine() {
+    const v = window.__HOMET_VERSION__ || {};
+    const build = v.build ? ' · build ' + v.build.replace('T', ' ') : ' · dev';
+    return el('p', { class: 'version' }, 'Homet v' + (v.v || '?') + build);
+  }
+
+  function openSettings() {
+    const s = state.settings, b = s.background;
+    const live = () => { applySettings(); save(); };
+    const body = el('div', {});
+
+    // Général
+    const name = field({ label: 'Nom de l’application', value: s.name, placeholder: 'Homet', onInput: v => { s.name = v.trim() || 'Homet'; live(); } });
+    const themeSeg = seg([['dark', 'Sombre'], ['light', 'Clair'], ['auto', 'Auto']], s.theme, v => { s.theme = v; live(); redrawBg(); });
+    const swatches = el('div', { class: 'inline', style: { flexWrap: 'wrap', marginBottom: '14px' } }, ACCENTS.map(c =>
+      el('button', { type: 'button', title: c, 'aria-label': 'Accent ' + c, style: { width: '26px', height: '26px', borderRadius: '50%', background: c, border: '2px solid var(--line-strong)', cursor: 'pointer', padding: 0 },
+        onClick: () => { s.accent = c; accent.input.value = c; live(); } })));
+    const accent = colorField({ label: 'Couleur d’accent', value: s.accent, onInput: v => { s.accent = v; live(); } });
+
+    // Fond
+    const bgBox = el('div', {});
+    const bgSeg = seg([['none', 'Aucun'], ['color', 'Couleur'], ['gradient', 'Dégradé'], ['image', 'Image']], b.type, v => { b.type = v; live(); redrawBg(); });
+    function redrawBg() {
+      const light = resolvedTheme() === 'light', k1 = light ? 'color1l' : 'color1', k2 = light ? 'color2l' : 'color2';
+      bgBox.replaceChildren();
+      if (b.type === 'none') return;
+      const label = light ? ' (mode clair)' : ' (mode sombre)';
+      if (b.type !== 'image') {
+        bgBox.append(el('div', { class: 'row' },
+          colorField({ label: 'Couleur 1' + label, value: b[k1] || '#000000', onInput: v => { b[k1] = v; live(); } }).root,
+          b.type === 'gradient' ? colorField({ label: 'Couleur 2' + label, value: b[k2] || '#000000', onInput: v => { b[k2] = v; live(); } }).root : null));
+        if (b.type === 'gradient') bgBox.append(range({ label: 'Angle', value: b.angle, min: 0, max: 360, unit: '°', onInput: v => { b.angle = v; live(); } }).root);
+      } else {
+        const url = field({ label: 'Image (URL ou téléversement)', value: b.image, placeholder: 'https://… ou /uploads/…', onInput: v => { b.image = v.trim(); live(); } });
+        const file = el('input', { type: 'file', accept: 'image/*', hidden: true });
+        file.addEventListener('change', async () => {
+          if (!file.files[0]) return;
+          try { b.image = await upload(file.files[0]); url.input.value = b.image; live(); } catch (e) { toast(e.message, 'error'); }
+        });
+        bgBox.append(el('div', { class: 'inline' }, url.root, button({ icon: 'upload', title: 'Téléverser', onClick: () => file.click() }), file),
+          range({ label: 'Flou', value: b.blur, min: 0, max: 30, unit: 'px', onInput: v => { b.blur = v; live(); } }).root);
+      }
+      bgBox.append(range({ label: 'Assombrir / éclaircir le fond', value: b.dim, min: 0, max: 90, unit: '%', onInput: v => { b.dim = v; live(); } }).root);
+    }
+    redrawBg();
+
+    // Plugins
+    const plugBox = el('div', {});
+    if (!registry.length) plugBox.append(el('p', { class: 'sub', style: { color: 'var(--muted)' } }, 'Aucun plugin dans le dossier plugins/.'));
+    for (const p of registry) {
+      plugBox.append(el('div', { class: 'plugin-row' },
+        toggle({ label: p.name || p.id, checked: !s.disabledPlugins.includes(p.id), onChange: on => {
+          s.disabledPlugins = on ? s.disabledPlugins.filter(x => x !== p.id) : [...s.disabledPlugins, p.id];
+          save(); toast('Rechargement…'); setTimeout(() => location.reload(), 500);
+        } }).root,
+        p.description && el('small', {}, p.description + (p.version ? ' · v' + p.version : ''))));
+    }
+    const pluginExtra = pluginSettings.map(ps => { const box = el('div', {}); try { ps.render(box); } catch (e) { box.textContent = 'Erreur plugin : ' + e.message; } return [el('h4', {}, ps.title), box]; });
+
+    // Données
+    const imp = el('input', { type: 'file', accept: 'application/json', hidden: true });
+    imp.addEventListener('change', async () => {
+      try {
+        const j = JSON.parse(await imp.files[0].text());
+        if (!j.settings || !Array.isArray(j.apps)) throw new Error('fichier non reconnu');
+        const r = await fetch('/api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(j) });
+        if (!r.ok) throw new Error('rejeté par le serveur');
+        location.reload();
+      } catch (e) { toast('Import impossible : ' + e.message, 'error'); }
+    });
+    const exp = () => {
+      const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify({ settings: state.settings, categories: state.categories, apps: state.apps }, null, 2)], { type: 'application/json' })), download: 'homet-config.json' });
+      a.click(); URL.revokeObjectURL(a.href);
+    };
+
+    body.append(
+      versionLine(),
+      el('h4', {}, 'Général'), name.root,
+      el('div', { class: 'field' }, el('label', {}, 'Thème'), themeSeg),
+      accent.root, swatches,
+      toggle({ label: 'Ouvrir les liens dans un nouvel onglet', checked: s.openInNewTab, onChange: v => { s.openInNewTab = v; save(); render(); } }).root,
+      toggle({ label: 'Afficher la barre de recherche', checked: !s.hideSearch, onChange: v => {
+        s.hideSearch = !v; if (!v) { search.value = ''; state.query = ''; render(); }
+        applySettings(); save();
+      } }).root,
+      toggle({ label: 'Icônes automatiques (Dashboard Icons)', checked: !s.noDashboardIcons, onChange: v => { s.noDashboardIcons = !v; save(); render(); } }).root,
+      toggle({ label: 'Afficher la description', checked: s.showDescription, onChange: v => { s.showDescription = v; save(); render(); } }).root,
+      toggle({ label: 'Pastille d’état (en ligne / hors ligne)', checked: s.showStatus, onChange: v => { s.showStatus = v; save(); render(); pollStatus(); } }).root,
+      toggle({ label: 'Afficher la latence (ms), avec ou sans pastille', checked: !!s.showLatency, onChange: v => { s.showLatency = v; save(); render(); pollStatus(); } }).root,
+      toggle({ label: 'Détails au survol (code HTTP, raison de l’échec)', checked: !s.noStatusDetails, onChange: v => { s.noStatusDetails = !v; save(); render(); } }).root,
+      toggle({ label: 'Vérifier les certificats TLS (sinon auto-signés acceptés)', checked: !!s.strictTls, onChange: v => { s.strictTls = v; save(); setTimeout(pollStatus, 600); } }).root,
+      select({ label: 'Fréquence de vérification', value: String(s.statusInterval || 30), onChange: v => { s.statusInterval = +v; save(); pollStatus(); },
+        options: [{ value: '10', label: '10 secondes' }, { value: '30', label: '30 secondes' }, { value: '60', label: '1 minute' }, { value: '300', label: '5 minutes' }] }).root,
+      el('h4', {}, 'Fond'), bgSeg, bgBox,
+      el('h4', {}, 'Plugins'), plugBox, ...pluginExtra.flat(),
+      el('h4', {}, 'Données'),
+      el('div', { class: 'inline', style: { marginBottom: '14px' } }, button({ label: 'Exporter', onClick: exp }), button({ label: 'Importer', onClick: () => imp.click() }), imp));
+    const m = modal({ title: 'Réglages', body, wide: true, actions: [button({ label: 'Terminé', variant: 'primary', onClick: () => m.close() })] });
+  }
+
+  function seg(options, value, onPick) {
+    const root = el('div', { class: 'seg', role: 'group' });
+    for (const [v, label] of options) {
+      const b = el('button', { type: 'button', class: v === value ? 'on' : '', onClick: () => {
+        root.querySelectorAll('button').forEach(x => x.classList.remove('on')); b.classList.add('on'); onPick(v);
+      } }, label);
+      root.append(b);
+    }
+    return root;
+  }
+
+  /* ---------- barre d'actions ---------- */
+  const extraActions = [];
+  function refreshTopActions() {
+    topActions.replaceChildren(
+      ...extraActions.map(a => iconButton({ icon: a.icon || 'grid', title: a.title, onClick: a.onClick })),
+      iconButton({ icon: state.editing ? 'check' : 'edit', title: state.editing ? 'Terminer l’édition' : 'Modifier les applis', active: state.editing, onClick: () => { state.editing = !state.editing; render(); } }),
+      iconButton({ icon: 'folder', title: 'Catégories', onClick: openCategories }),
+      iconButton({ icon: 'gear', title: 'Réglages', onClick: openSettings }));
+  }
+
+  /* ---------- recherche ---------- */
+  const search = $('search');
+  search.addEventListener('input', () => { state.query = search.value; render(); });
+  search.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { const t = document.querySelector('.tile.is-match'); if (t) t.click(); }
+    if (e.key === 'Escape') { search.value = ''; state.query = ''; render(); search.blur(); }
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === '/' && !state.settings.hideSearch && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && !document.querySelector('.overlay')) { e.preventDefault(); search.focus(); }
+  });
+
+  /* ---------- état en ligne ---------- */
+  let pollTimer;
+  async function pollStatus() {
+    clearTimeout(pollTimer);
+    if ((state.settings.showStatus || state.settings.showLatency) && !document.hidden) {
+      try {
+        state.status = await (await fetch('/api/status')).json();
+        document.querySelectorAll('.tile[data-id]').forEach(t => paintStatus(t, t.dataset.id));
+      } catch {}
+    }
+    pollTimer = setTimeout(pollStatus, Math.max(10, state.settings.statusInterval || 30) * 1000);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pollStatus(); });
+
+  /* ---------- plugins ---------- */
+  /** Homet.plugin({ id, name, description, version, setup(ctx) }) */
+  H.plugin = def => {
+    if (!def || !def.id || typeof def.setup !== 'function') return console.warn('[homet] plugin invalide', def);
+    registry.push(def);
+  };
+
+  H._pending.splice(0).forEach(H.plugin);
+
+  function makeContext(def) {
+    const data = () => (state.settings.pluginData[def.id] ||= {});
+    return {
+      ui: H.ui, el: H.ui.el, toast, on: H.on,
+      get settings() { return state.settings; },
+      get apps() { return state.apps; },
+      storage: {
+        get: (k, fallback) => (k in data() ? data()[k] : fallback),
+        set: (k, v) => { data()[k] = v; save(); },
+      },
+      addWidget({ title, actions, render: draw, className }) {
+        const c = card({ title, actions, className });
+        widgetHost.append(c.root);
+        try { draw(c.body, c); } catch (e) { c.body.textContent = 'Erreur : ' + e.message; console.error(e); }
+        return c;
+      },
+      addTopAction(a) { extraActions.push(a); refreshTopActions(); },
+      addSettings(section) { pluginSettings.push(section); },
+    };
+  }
+
+  function loadScript(src) {
+    return new Promise(res => {
+      const s = el('script', { src: `${src}?v=${Date.now()}` });
+      s.onload = () => res(true);
+      s.onerror = () => { toast('Plugin illisible : ' + src, 'error'); res(false); };
+      document.head.append(s);
+    });
+  }
+
+  async function loadPlugins(preloaded) {
+    if (!preloaded) {
+      let files = [];
+      try { files = await (await fetch('/api/plugins')).json(); } catch {}
+      for (const f of files) await loadScript('/plugins/' + encodeURIComponent(f));
+    }
+    for (const def of registry) {
+      if (state.settings.disabledPlugins.includes(def.id)) continue;
+      try { def.setup(makeContext(def)); } catch (e) { console.error('[homet] plugin', def.id, e); toast(`Plugin « ${def.id} » : ${e.message}`, 'error'); }
+    }
+  }
+
+  /* ---------- démarrage ---------- */
+  async function init() {
+    // Le serveur injecte la config dans la page : premier rendu immédiat, sans clignotement.
+    const boot = window.__HOMET__;
+    try {
+      const cfg = boot || await (await fetch('/api/config')).json();
+      state.settings = cfg.settings; state.apps = cfg.apps; state.categories = cfg.categories || [];
+    } catch {
+      $('empty').hidden = false; $('empty').textContent = 'Impossible de joindre le serveur Homet.';
+      return;
+    }
+    applySettings();
+    render();
+    await loadPlugins(!!boot);
+    emit('ready');
+    pollStatus();
+  }
+  init();
+})();

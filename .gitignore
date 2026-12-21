@@ -1,0 +1,5 @@
+# données locales (config, images téléversées, icônes en cache)
+data/
+# build / air
+tmp/
+*.exe
