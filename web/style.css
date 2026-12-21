@@ -157,14 +157,14 @@ main { max-width: 1440px; margin: 0 auto; padding: 8px max(32px, env(safe-area-i
 }
 .tile:hover { background: var(--card-hover); border-color: var(--line-strong); }
 .tile:active { transform: scale(.98); }
-.tile .ico {
+.tile .ico, .cmd-row .ico {
   flex: none; width: 40px; height: 40px; display: grid; place-items: center;
   font-weight: 500; font-size: 16px; color: var(--text-2);
 }
 /* l'icône est posée directement sur la tuile ; seule la lettre de repli garde un fond */
-.tile .ico.is-letter { background: var(--raised); border-radius: 8px; }
-.tile .ico { position: relative; }
-.tile .ico img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform-origin: center; }
+.tile .ico.is-letter, .cmd-row .ico.is-letter { background: var(--raised); border-radius: 8px; }
+.tile .ico, .cmd-row .ico { position: relative; }
+.tile .ico img, .cmd-row .ico img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform-origin: center; }
 .tile .meta { min-width: 0; flex: 1; }
 .tile .name { display: flex; align-items: center; gap: 8px; font-weight: 500; }
 .tile .name .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
