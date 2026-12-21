@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func newTestServer(t *testing.T) *Server {
@@ -214,5 +215,23 @@ func TestNormalizeCategories(t *testing.T) {
 	s.store.normalize(&c)
 	if strings.Join(c.Categories, ",") != "Maison,Vps" {
 		t.Errorf("catégories : %v", c.Categories)
+	}
+}
+
+func TestBackupNowKeepsMaximum(t *testing.T) {
+	s := newTestServer(t)
+	cfg := s.store.Get()
+	cfg.Settings.BackupKeep = 1 // sous le minimum : ramené à 4
+	if err := s.store.Set(cfg); err != nil {
+		t.Fatal(err)
+	}
+	for range 7 {
+		time.Sleep(2 * time.Millisecond) // noms à la milliseconde
+		if code := do(s, s.handleBackupNow, "POST", "/api/backups", "").Code; code != 200 {
+			t.Fatalf("sauvegarde : %d", code)
+		}
+	}
+	if n := len(s.store.backupList()); n != backupMin {
+		t.Fatalf("%d sauvegardes gardées, attendu %d", n, backupMin)
 	}
 }

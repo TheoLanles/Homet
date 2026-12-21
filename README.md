@@ -63,7 +63,7 @@ Le mot de passe n'est gardé que sous forme d'empreinte (`data/auth.json`). Oubl
 
 ## Sauvegardes
 
-Avant chaque modification de la configuration, l'ancienne est copiée dans `data/backups/` : toujours si une appli ou une catégorie disparaît, sinon au plus une fois toutes les 10 minutes. Les 50 dernières sont gardées et se restaurent depuis Réglages > Données. Les images téléversées, les plugins et le jeton Grafana n'en font pas partie.
+Avant chaque modification de la configuration, l'ancienne est copiée dans `data/backups/` : toujours si une appli ou une catégorie disparaît, sinon au plus une fois toutes les 10 minutes. Le nombre gardé se choisit (4 à 12) dans Réglages > Données, où l'on peut aussi sauvegarder à la demande et restaurer. Les images téléversées, les plugins et le jeton Grafana n'en font pas partie.
 
 Les requêtes qui modifient quelque chose (configuration, téléversement, réglages Grafana) sont refusées si elles viennent d'un autre site web. Derrière un reverse proxy, garde l'en-tête `Host` d'origine. Cela ne remplace pas une authentification.
 

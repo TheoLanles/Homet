@@ -2,9 +2,10 @@ package main
 
 // Sauvegardes automatiques de la configuration, dans <data>/backups. Avant d'écrire une nouvelle configuration,
 // l'ancienne est copiée : toujours si des applis ou des catégories disparaissent, sinon au plus une fois
-// toutes les 10 minutes. Les 50 dernières sont gardées.
+// toutes les 10 minutes. On garde les N dernières (réglage, de 4 à 12).
 //
 //	GET  /api/backups                  -> [{name, apps, categories}]
+//	POST /api/backups                  -> sauvegarde immédiate
 //	POST /api/backups/{name}/restore
 
 import (
@@ -20,7 +21,8 @@ import (
 )
 
 const (
-	backupKeep  = 50
+	backupMin   = 4
+	backupMax   = 12
 	backupEvery = 10 * time.Minute
 )
 
@@ -78,11 +80,33 @@ func (s *Store) backup(next Config, force bool) {
 		log.Printf("sauvegarde impossible : %v", err)
 		return
 	}
+	s.prune()
+}
+
+// prune supprime les sauvegardes au-delà du maximum choisi. Appelé avec s.mu verrouillé.
+func (s *Store) prune() {
+	keep := s.cfg.Settings.BackupKeep
+	if keep < backupMin {
+		keep = backupMax
+	}
 	for i, name := range s.backupList() {
-		if i >= backupKeep {
+		if i >= keep {
 			_ = os.Remove(filepath.Join(s.backupDir(), name))
 		}
 	}
+}
+
+func (s *Server) handleBackupNow(w http.ResponseWriter, r *http.Request) {
+	s.store.mu.Lock()
+	before := s.store.backupList()
+	s.store.backup(s.store.cfg, true)
+	after := s.store.backupList()
+	s.store.mu.Unlock()
+	if len(after) == 0 || (len(before) > 0 && after[0] == before[0]) {
+		http.Error(w, "écriture de la sauvegarde impossible", 500)
+		return
+	}
+	writeJSON(w, 200, map[string]string{"name": after[0]})
 }
 
 func (s *Store) readBackup(name string) (Config, error) {

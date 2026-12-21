@@ -419,3 +419,7 @@ main { max-width: 1440px; margin: 0 auto; padding: 8px max(32px, env(safe-area-i
 .settings .plugin-row { display: flex; align-items: center; gap: 12px; }
 .plugin-main { flex: 1; min-width: 0; }
 .settings .plugin-main small { display: block; padding-right: 48px; }
+
+.backup-tools { display: flex; align-items: flex-end; gap: 8px; margin-bottom: 8px; }
+.backup-tools .field { flex: 1; margin: 0; }
+.backup-tools + div .cat-row .btn { padding-block: 2px; min-height: 28px; height: 28px; }

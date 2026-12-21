@@ -688,11 +688,12 @@
   }
 
   function backupList() {
-    const box = el('div', {});
+    const s = state.settings, box = el('div', {});
     const when = n => { const [, y, mo, d, h, mi] = n.match(/(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)/); return d + '/' + mo + '/' + y + ' ' + h + ':' + mi; };
-    fetch('/api/backups').then(r => r.ok ? r.json() : []).then(list => {
+    const draw = () => fetch('/api/backups').then(r => r.ok ? r.json() : []).then(list => {
+      box.replaceChildren();
       if (!list.length) return box.append(el('p', { class: 'set-note' }, 'Aucune sauvegarde pour le moment. La première sera faite à la prochaine modification'));
-      box.append(el('div', { class: 'cat-list' }, list.slice(0, 8).map(b => el('div', { class: 'cat-row' },
+      box.append(el('div', { class: 'cat-list' }, list.map(b => el('div', { class: 'cat-row' },
         el('span', { style: { flex: '1', fontVariantNumeric: 'tabular-nums' } }, when(b.name)),
         el('span', { class: 'cat-count', style: { minWidth: '64px' } }, b.apps + (b.apps > 1 ? ' applis' : ' appli')),
         button({ label: 'Restaurer', onClick: async () => {
@@ -702,7 +703,15 @@
           catch (e) { toast('Restauration impossible : ' + e.message, 'error'); }
         } })))));
     });
-    return box;
+    draw();
+    const keep = select({ label: 'Sauvegardes à garder', value: String(s.backupKeep || 12),
+      options: Array.from({ length: 9 }, (_, i) => ({ value: String(i + 4), label: String(i + 4) })),
+      onChange: v => { s.backupKeep = +v; save(); setTimeout(draw, 700); } });
+    const now = button({ icon: 'plus', label: 'Sauvegarder maintenant', onClick: async () => {
+      try { await post('/api/backups'); toast('Sauvegarde créée', 'ok'); draw(); }
+      catch (e) { toast('Sauvegarde impossible : ' + e.message, 'error'); }
+    } });
+    return el('div', {}, el('div', { class: 'backup-tools' }, keep.root, now), box);
   }
 
   /* ---------- liste des plugins : activer, supprimer, restaurer ---------- */

@@ -91,6 +91,7 @@ type Settings struct {
 	StrictTLS        bool                       `json:"strictTls"`       // vérifier les certificats (off par défaut : homelab = auto-signés)
 	StatusInterval   int                        `json:"statusInterval"`  // secondes ; 0 = 30
 	DisabledPlugins  []string                   `json:"disabledPlugins"`
+	BackupKeep       int                        `json:"backupKeep"`     // sauvegardes gardées (4 à 12)
 	RemovedPlugins   []string                   `json:"removedPlugins"` // fichiers de plugins retirés (restaurables)
 	PluginData       map[string]json.RawMessage `json:"pluginData"`
 }
@@ -158,6 +159,10 @@ func (s *Store) normalize(c *Config) {
 	default:
 		c.Settings.Theme = "dark"
 	}
+	if c.Settings.BackupKeep == 0 {
+		c.Settings.BackupKeep = backupMax
+	}
+	c.Settings.BackupKeep = min(max(c.Settings.BackupKeep, backupMin), backupMax)
 	if c.Settings.RemovedPlugins == nil {
 		c.Settings.RemovedPlugins = []string{}
 	}
@@ -208,6 +213,7 @@ func (s *Store) Set(c Config) error {
 		s.cfg = old
 		return err
 	}
+	s.prune() // le maximum a pu baisser
 	return nil
 }
 
@@ -716,6 +722,7 @@ func main() {
 	mux.HandleFunc("POST /api/auth/logout", srv.handleLogout)
 	mux.HandleFunc("POST /api/auth/password", srv.handlePassword)
 	mux.HandleFunc("GET /api/backups", srv.handleBackups)
+	mux.HandleFunc("POST /api/backups", srv.handleBackupNow)
 	mux.HandleFunc("POST /api/backups/{name}/restore", srv.handleRestore)
 	mux.HandleFunc("/api/plugins", srv.handlePlugins)
 	mux.HandleFunc("/api/status", srv.handleStatus)
