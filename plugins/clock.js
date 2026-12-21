@@ -22,7 +22,7 @@ Homet.plugin({
       className: 'clock',
       render(root) {
         box = root;
-        root.style.cssText = 'font:500 15px/20px var(--mono);font-variant-numeric:tabular-nums;color:var(--text)';
+        root.style.cssText = 'font:500 24px/32px var(--mono);font-variant-numeric:tabular-nums;color:var(--text)';
         draw();
         setInterval(draw, 1000);
       },
