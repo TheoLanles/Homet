@@ -630,8 +630,9 @@
         set: (k, v) => { data()[k] = v; save(); },
       },
       // Widget d'en-tête : un simple conteneur, à droite de l'en-tête. `title` devient l'infobulle.
-      addWidget({ title, render: draw, className = '', transparent = true }) {
-        const key = def.id + (def._w ? '#' + def._w : ''); def._w = (def._w || 0) + 1;
+      // `key` : identifiant stable (position mémorisée) pour les plugins qui ajoutent et retirent des widgets.
+      addWidget({ title, render: draw, className = '', transparent = true, key }) {
+        if (!key) { key = def.id + (def._w ? '#' + def._w : ''); def._w = (def._w || 0) + 1; }
         const root = el('div', { class: 'top-widget ' + (transparent ? 'transparent ' : '') + className, title: title || null, draggable: 'true', dataset: { key } });
         root.addEventListener('dragstart', e => { if (!state.editing) return e.preventDefault(); dragWidget = root; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', key); });
         root.addEventListener('dragend', () => { dragWidget = null; });
@@ -639,8 +640,13 @@
         if (!(i >= 0 && i < SLOTS) || slotEls[i].firstElementChild) i = slotEls.findIndex(s => !s.firstElementChild);
         (slotEls[i] || slotEls[SLOTS - 1]).append(root);
         try { draw(root); } catch (e) { root.textContent = 'Erreur'; console.error(e); }
-        return { root };
+        return {
+          root,
+          // `forget` oublie aussi la case (suppression définitive)
+          remove(forget) { root.remove(); if (forget && state.settings.widgetSlots) { delete state.settings.widgetSlots[key]; save(); } },
+        };
       },
+      freeSlots: () => slotEls.filter(s => !s.firstElementChild).length,
       addTopAction(a) { extraActions.push(a); refreshTopActions(); },
       addSettings(section) { pluginSettings.push(section); },
     };

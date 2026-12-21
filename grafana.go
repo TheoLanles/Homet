@@ -82,6 +82,11 @@ func (s *Server) handleGrafanaConn(w http.ResponseWriter, r *http.Request) {
 		}
 		old := s.grafanaLoad()
 		if strings.TrimSpace(in.Token) == "" {
+			// sinon n'importe qui pourrait changer l'adresse et recevoir le jeton enregistré
+			if old.Token != "" && in.URL != old.URL {
+				http.Error(w, "l'adresse change : ressaisis le jeton", 400)
+				return
+			}
 			in.Token = old.Token
 		}
 		if err := s.grafanaSave(in); err != nil {

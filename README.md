@@ -102,20 +102,15 @@ Le plugin `plugins/grafana.js` affiche des valeurs et des courbes tirées de Gra
 
 1. Dans Grafana, crée un compte de service (rôle **Viewer**) et un jeton.
 2. Dans Homet : Réglages > Grafana, renseigne l'adresse et le jeton, puis « Enregistrer et tester ».
-3. Dans `plugins/grafana.js`, ajoute une ligne par widget :
+3. Toujours dans Réglages > Grafana : « Ajouter un widget ». Écris la requête (InfluxQL, Flux ou PromQL), teste-la, choisis la courbe, le format et l'unité, puis enregistre. Le widget apparaît aussitôt dans une case libre de l'en-tête.
 
-```js
-const WIDGETS = [
-  { title: 'CPU', query: 'SELECT 100 - mean("usage_idle") FROM "cpu" WHERE "cpu" = \'cpu-total\' AND $timeFilter GROUP BY time($__interval) fill(null)', unit: '%', graph: 60 },
-];
+En InfluxQL, garde `$timeFilter` et `$__interval` : Grafana les remplace. Exemple avec Telegraf :
+
+```sql
+SELECT mean("used_percent") FROM "mem" WHERE $timeFilter GROUP BY time($__interval) fill(null)
 ```
 
-| Champ | |
-|---|---|
-| `query` | requête InfluxQL, Flux ou PromQL (obligatoire), la première série est affichée ; en InfluxQL garde `$timeFilter` et `$__interval` |
-| `title`, `unit`, `decimals`, `scale` | libellé, suffixe, décimales, multiplicateur |
-| `graph` | minutes d'historique tracées en courbe (sinon valeur seule) |
-| `refresh`, `ds`, `type` | secondes entre deux mises à jour, uid de la source (sinon la première InfluxDB ou Prometheus), `'influxdb'`/`'prometheus'` si le jeton ne peut pas lister les sources |
+Changer l'adresse de Grafana demande de ressaisir le jeton.
 
 API du serveur : `GET /api/grafana/query?query=…&minutes=…&ds=…`, `GET /api/grafana/datasources`.
 

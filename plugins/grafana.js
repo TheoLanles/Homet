@@ -1,33 +1,17 @@
 // Widgets alimentés par Grafana : InfluxDB (Telegraf, InfluxQL ou Flux) ou Prometheus (PromQL).
 //
-// 1. Réglages > Grafana : adresse et jeton (compte de service, rôle « Viewer »). Le jeton est gardé
-//    côté serveur (data/grafana.json) et n'arrive jamais dans le navigateur ni dans ce fichier.
-// 2. Ci-dessous : une ligne par widget (une case de l'en-tête chacun). Seul `query` est obligatoire.
+// Tout se règle dans l'interface, sous Réglages > Grafana : adresse, jeton, puis les widgets
+// (ajouter, tester, modifier, supprimer). Le jeton est gardé côté serveur (data/grafana.json) et
+// n'arrive jamais dans le navigateur ; les widgets sont enregistrés dans la configuration de Homet.
 //
-//    title     libellé court affiché au-dessus de la valeur
-//    query     requête InfluxQL / Flux / PromQL (la première série renvoyée est affichée).
-//              InfluxQL : garde $timeFilter et $__interval, Grafana les remplace.
-//    unit      suffixe : '%', ' Mo/s', ' °C'…
-//    decimals  nombre de décimales (0 par défaut)
-//    scale     multiplicateur appliqué à la valeur (ex. 1/1e6 pour passer des octets aux Mo)
-//    graph     minutes d'historique à tracer en courbe ; absent = valeur seule
-//    refresh   secondes entre deux mises à jour (30 par défaut)
-//    transparent  false : carte avec fond et bordure (transparent par défaut)
-//    series    true : affiche toutes les séries (jusqu'à 3) avec leur courbe, ex. Download et Upload
-//    labels    étiquettes des séries dans l'ordre reçu, ex. ['↓', '↑'] (sinon le nom de la série)
-//    format    fonction valeur -> texte, ex. bits (débit auto en Kb/s, Mb/s, Gb/s) ; remplace unit, scale, decimals
-//    ds        uid de la source de données ; absent = première source InfluxDB ou Prometheus de Grafana
-//    type      'influxdb' ou 'prometheus', seulement si le jeton ne peut pas lister les sources
-// Exemples Telegraf + InfluxDB (InfluxQL), à copier dans la liste :
-//   { title: 'CPU', query: 'SELECT 100 - mean("usage_idle") FROM "cpu" WHERE "cpu" = \'cpu-total\' AND $timeFilter GROUP BY time($__interval) fill(null)', unit: '%', graph: 60 },
-//   { title: 'Mémoire', query: 'SELECT mean("used_percent") FROM "mem" WHERE $timeFilter GROUP BY time($__interval) fill(null)', unit: '%', graph: 60 },
-//   { title: 'Disque /', query: 'SELECT last("used_percent") FROM "disk" WHERE "path" = \'/\' AND $timeFilter', unit: '%' },
+// DEFAULTS ci-dessous ne sert que tant qu'aucun widget n'a été enregistré depuis l'interface.
+
 // Débit en bits/s -> « 12.3 Mb/s »
 const bits = v => { const u = ['b/s', 'Kb/s', 'Mb/s', 'Gb/s']; let i = 0; while (v >= 1000 && i < 3) { v /= 1000; i++; } return v.toFixed(v < 10 && i ? 1 : 0) + ' ' + u[i]; };
 
-const WIDGETS = [
+const DEFAULTS = [
   {
-    title: 'Réseau', series: true, labels: ['↓', '↑'], format: bits, graph: 30,
+    id: 'reseau', title: 'Réseau', series: true, labels: ['↓', '↑'], format: 'bits', graph: 30,
     query: `from(bucket: "network")
   |> range(start: v.timeRangeStart, stop: v.timeRangeStop)
   |> filter(fn: (r) => r._measurement == "interface")
@@ -48,7 +32,7 @@ Homet.plugin({
   id: 'grafana',
   name: 'Grafana',
   description: 'Valeurs et courbes tirées de Grafana (InfluxDB, Prometheus)',
-  version: '1.0',
+  version: '1.1',
   setup(ctx) {
     const { el } = ctx.ui;
     const SVG = 'http://www.w3.org/2000/svg';
@@ -56,7 +40,7 @@ Homet.plugin({
       if (!r.ok) throw new Error((await r.text()).trim() || 'HTTP ' + r.status);
       return r.json();
     });
-    const fmt = (v, w) => w.format ? w.format(v) : (v * (w.scale ?? 1)).toFixed(w.decimals ?? 0) + (w.unit ?? '');
+    const fmt = (v, w) => w.format === 'bits' ? bits(v) : (v * (w.scale ?? 1)).toFixed(w.decimals ?? 0) + (w.unit ?? '');
 
     // lines : [{ pts: [[t, v], …], color }] ; toutes les courbes partagent la même échelle
     function sparkline(lines) {
@@ -74,8 +58,20 @@ Homet.plugin({
     }
     const COLORS = ['var(--accent)', 'var(--text-3)', 'var(--text-2)'];
 
-    for (const w of WIDGETS) {
-      ctx.addWidget({
+    const list = () => ctx.storage.get('widgets', DEFAULTS);
+    const live = new Map();   // id -> { handle, timer }
+    const queryParams = w => {
+      const q = new URLSearchParams({ query: w.query });
+      if (w.ds) q.set('ds', w.ds);
+      if (w.type) q.set('type', w.type);
+      if (w.graph) q.set('minutes', w.graph);
+      return q;
+    };
+
+    function mount(w) {
+      let timer;
+      const handle = ctx.addWidget({
+        key: w.id === 'reseau' ? 'grafana' : 'grafana:' + w.id,   // 'grafana' : position du widget Réseau d'origine
         title: w.title,
         transparent: w.transparent ?? true,
         render(root) {
@@ -87,12 +83,8 @@ Homet.plugin({
 
           async function refresh(force) {
             if (document.hidden && !force) return;
-            const q = new URLSearchParams({ query: w.query });
-            if (w.ds) q.set('ds', w.ds);
-            if (w.type) q.set('type', w.type);
-            if (w.graph) q.set('minutes', w.graph);
             try {
-              const { series } = await api('/query?' + q);
+              const { series } = await api('/query?' + queryParams(w));
               if (w.series) {
                 const list = series.slice(0, 3).filter(x => (x.points || []).length);
                 if (!list.length) { value.textContent = '—'; root.title = (w.title || '') + ' : aucune donnée'; return; }
@@ -120,9 +112,113 @@ Homet.plugin({
             }
           }
           refresh(true);
-          setInterval(refresh, Math.max(5, w.refresh || 30) * 1000);
+          timer = setInterval(refresh, Math.max(5, w.refresh || 30) * 1000);
         },
       });
+      live.set(w.id, { handle, stop: () => clearInterval(timer) });
+    }
+    function unmount(id, forget) {
+      const l = live.get(id);
+      if (l) { l.stop(); l.handle.remove(forget); live.delete(id); }
+    }
+    list().forEach(mount);
+
+    // ---- éditeur ----
+    function editWidget(existing, done) {
+      const { field, select, toggle, button, modal, toast } = ctx.ui;
+      const w = existing ? { ...existing } : { id: Date.now().toString(36), title: '', query: '', graph: 30, format: '', transparent: true };
+      const text = (label, key, placeholder) => field({ label, value: String(w[key] ?? ''), placeholder, onInput: v => { w[key] = v; } });
+
+      const title = text('Titre', 'title', 'CPU');
+      const area = el('textarea', { id: 'gf-query', rows: 8, spellcheck: false, placeholder: 'Requête InfluxQL, Flux ou PromQL', style: 'width:100%;resize:vertical;font:12px/18px var(--mono);padding:8px 12px;background:var(--card);color:var(--text);border:1px solid var(--line-strong);border-radius:8px' });
+      area.value = w.query;
+      const query = el('div', { class: 'field' }, el('label', { for: 'gf-query' }, 'Requête'), area);
+
+      const graph = select({ label: 'Courbe', value: String(w.graph || 0), onChange: v => { w.graph = +v; sync(); },
+        options: [['0', 'Aucune (valeur seule)'], ['15', '15 minutes'], ['30', '30 minutes'], ['60', '1 heure'], ['360', '6 heures'], ['1440', '24 heures']].map(([value, label]) => ({ value, label })) });
+      const series = toggle({ label: 'Afficher toutes les séries (jusqu’à 3)', checked: !!w.series, onChange: v => { w.series = v; sync(); } });
+      const labels = field({ label: 'Étiquettes des séries (séparées par des virgules)', value: (w.labels || []).join(', '), placeholder: '↓, ↑', onInput: v => { w.labels = v.split(',').map(s => s.trim()).filter(Boolean); } });
+      const format = select({ label: 'Format', value: w.format || '', onChange: v => { w.format = v; sync(); },
+        options: [{ value: '', label: 'Nombre' }, { value: 'bits', label: 'Débit (b/s, Kb/s, Mb/s…)' }] });
+      const unit = text('Unité', 'unit', '%');
+      const decimals = text('Décimales', 'decimals', '0');
+      const scale = text('Multiplicateur', 'scale', '1');
+      const numberRow = el('div', { class: 'row' }, unit.root, decimals.root);
+      const refresh = select({ label: 'Mise à jour', value: String(w.refresh || 30), onChange: v => { w.refresh = +v; },
+        options: [['10', '10 secondes'], ['30', '30 secondes'], ['60', '1 minute'], ['300', '5 minutes']].map(([value, label]) => ({ value, label })) });
+      const card = toggle({ label: 'Carte avec fond et bordure', checked: w.transparent === false, onChange: v => { w.transparent = !v; } });
+      const ds = text('Source de données (uid, facultatif)', 'ds', 'première source InfluxDB ou Prometheus');
+      const result = el('small', { style: 'display:block;min-height:16px;margin-bottom:8px;color:var(--text-3)' });
+
+      function sync() {
+        series.root.hidden = !w.graph;
+        labels.root.hidden = !w.graph || !w.series;
+        numberRow.hidden = scale.root.hidden = w.format === 'bits';
+      }
+      // valeurs saisies -> widget propre (nombres convertis, champs vides retirés)
+      function clean() {
+        const out = { ...w, query: area.value.trim(), title: String(w.title || '').trim(), series: !!(w.graph && w.series) };
+        for (const k of ['decimals', 'scale']) {
+          const n = parseFloat(String(out[k] ?? '').replace(',', '.'));
+          if (Number.isFinite(n)) out[k] = n; else delete out[k];
+        }
+        if (out.decimals != null) out.decimals = Math.min(6, Math.max(0, Math.round(out.decimals)));
+        for (const k of ['ds', 'unit']) if (!out[k]) delete out[k];
+        return out;
+      }
+
+      const test = button({ label: 'Tester la requête', onClick: async () => {
+        const c = clean();
+        if (!c.query) { result.textContent = 'Écris d’abord une requête.'; return; }
+        result.textContent = 'Test en cours…';
+        try {
+          const { series: found } = await api('/query?' + queryParams(c));
+          const names = found.map(s => {
+            const last = c.graph ? (s.points || []).at(-1)?.[1] : s.value;
+            return (s.metric._field || s.metric.field || 'série') + ' = ' + (last == null ? '—' : fmt(last, c));
+          });
+          result.textContent = found.length ? found.length + ' série(s) : ' + names.slice(0, 4).join(' · ') : 'Aucune donnée pour cette requête.';
+        } catch (e) { result.textContent = e.message; }
+      } });
+
+      sync();
+      const m = modal({
+        title: existing ? 'Modifier le widget' : 'Nouveau widget Grafana', wide: true,
+        body: [title.root, query, test, result, graph.root, series.root, labels.root, format.root, numberRow, scale.root, refresh.root, card.root, ds.root],
+        actions: [
+          button({ label: 'Annuler', variant: 'ghost', onClick: () => m.close() }),
+          button({ label: 'Enregistrer', variant: 'primary', onClick: () => {
+            const c = clean();
+            if (!c.query) { toast('La requête est obligatoire', 'error'); return; }
+            if (!existing && !ctx.freeSlots()) { toast('Les 6 cases sont occupées : supprime un widget d’abord', 'error'); return; }
+            const all = list();
+            ctx.storage.set('widgets', existing ? all.map(o => o.id === c.id ? c : o) : [...all, c]);
+            unmount(c.id);
+            mount(c);
+            m.close();
+            done();
+          } }),
+        ],
+      });
+    }
+
+    function widgetList() {
+      const { button, iconButton, confirm } = ctx.ui;
+      const box = el('div', { style: 'margin:16px 0' });
+      function draw() {
+        const rows = list().map(w => el('div', { class: 'cat-row' },
+          el('span', { style: 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, w.title || '(sans titre)'),
+          iconButton({ icon: 'edit', title: 'Modifier ' + (w.title || 'le widget'), onClick: () => editWidget(w, draw) }),
+          iconButton({ icon: 'trash', title: 'Supprimer ' + (w.title || 'le widget'), onClick: async () => {
+            if (!await confirm('Supprimer le widget « ' + (w.title || 'sans titre') + ' » ?', { okLabel: 'Supprimer', danger: true })) return;
+            ctx.storage.set('widgets', list().filter(o => o.id !== w.id));
+            unmount(w.id, true);
+            draw();
+          } })));
+        box.replaceChildren(el('div', { class: 'cat-list' }, rows), button({ icon: 'plus', label: 'Ajouter un widget', onClick: () => editWidget(null, draw) }));
+      }
+      draw();
+      return box;
     }
 
     ctx.addSettings({
@@ -145,7 +241,7 @@ Homet.plugin({
             } catch (e) { status.textContent = e.message; toast(e.message, 'error'); }
           },
         });
-        box.append(url.root, token.root, save, status);
+        box.append(url.root, token.root, save, status, widgetList());
       },
     });
   },
