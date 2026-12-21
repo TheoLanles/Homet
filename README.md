@@ -31,7 +31,7 @@ L'anti-veille du navigateur ne fonctionne qu'en HTTPS : en HTTP, désactive la m
 
 ## Télécharger
 
-Les archives pour Linux et Windows (amd64, arm64) sont dans les [releases](https://github.com/TheoLanles/Homet/releases). GitHub Actions teste chaque push et publie une release à chaque tag `v*` (identique au fichier `VERSION`).
+Les archives pour Linux et Windows (amd64, arm64) sont dans les [releases](https://github.com/TheoLanles/Homet/releases). GitHub Actions ne se lance qu'à l'arrivée d'un tag : il teste, compile et publie une release pour chaque tag `v*` (identique au fichier `VERSION`).
 
 ```bash
 go test ./...
