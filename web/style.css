@@ -108,7 +108,7 @@ button, input, select { font: inherit; color: inherit; }
 .top-actions:hover, .top-actions:focus-within, .is-editing .top-actions { opacity: 1; }
 @media (hover: none) { .top-actions { opacity: 1; } }
 /* boutons déplacés : colonne en bas à droite, zone de survol élargie vers le haut et la gauche */
-.top-actions.docked { position: fixed; right: 0; bottom: 0; z-index: 20; flex-direction: column; margin: 0; padding: 96px 16px 16px 96px; }
+.top-actions.docked { position: fixed; right: 0; bottom: 0; z-index: 20; flex-direction: column; margin: 0; padding: 96px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) 96px; }
 
 /* ---- boutons ---- */
 .icon-btn {
