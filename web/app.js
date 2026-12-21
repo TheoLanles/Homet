@@ -333,7 +333,7 @@
       const head = q || state.editing || groups.length === 1   // une seule catégorie : rien à replier
         ? el('h2', { class: 'group-title' }, title, el('span', { class: 'count' }, apps.length))
         : groupTitle(title, apps.length, value, grid);
-      host.append(el('section', { class: 'group' }, head, grid));
+      host.append(el('section', { class: 'group', dataset: { cat: value } }, head, grid));
     }
     if (state.editing && !q) {
       host.append(el('section', { class: 'group' }, el('div', { class: 'grid' },
@@ -540,6 +540,7 @@
             s.hideSearch = !v; if (!v) { search.value = ''; state.query = ''; render(); }
             applySettings(); save();
           }),
+          opt('Palette de commandes', 'Ctrl K : applis et catégories', !s.noPalette, v => { s.noPalette = !v; save(); }),
           opt('Ouvrir les liens dans un nouvel onglet', '', s.openInNewTab, v => { s.openInNewTab = v; save(); render(); }),
           opt('Description des applis', '', s.showDescription, v => { s.showDescription = v; save(); render(); }),
           opt('Icônes automatiques', 'Depuis Dashboard Icons', !s.noDashboardIcons, v => { s.noDashboardIcons = !v; save(); render(); })),
@@ -871,6 +872,85 @@
   // retour d'une connexion OpenID refusée : montrer la raison, puis nettoyer l'adresse
   const ssoError = new URLSearchParams(location.search).get('sso');
   if (ssoError) { history.replaceState(null, '', location.pathname); toast('Connexion OpenID : ' + ssoError + '. Secours : ajoute /login à l’adresse', 'error', 8000); }
+
+  /* ---------- palette de commandes (Ctrl K) : applis et catégories ---------- */
+  const plain = t => String(t || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  function openPalette() {
+    const input = el('input', { type: 'text', placeholder: 'Appli ou catégorie', 'aria-label': 'Appli ou catégorie', autocomplete: 'off', spellcheck: false, role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'cmd-list' });
+    const list = el('div', { class: 'cmd-list', id: 'cmd-list', role: 'listbox' });
+    const keys = (k, label) => el('span', {}, el('kbd', {}, k), label);
+    const overlay = el('div', { class: 'overlay cmd-overlay', onMousedown: e => { if (e.target === overlay) close(); } },
+      el('div', { class: 'cmd', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Palette de commandes' }, input, list,
+        el('div', { class: 'cmd-keys' }, keys('↑↓', 'choisir'), keys('Entrée', 'ouvrir'), keys('Échap', 'fermer'))));
+    const prev = document.activeElement;
+    let items = [], active = 0;
+    const close = () => { overlay.remove(); prev?.focus?.(); };
+
+    // les noms qui commencent par la saisie d'abord, puis ceux qui la contiennent, puis le reste de la fiche
+    const rank = (q, name, rest) => !q ? 1 : plain(name).startsWith(q) ? 3 : plain(name).includes(q) ? 2 : plain(rest).includes(q) ? 1 : 0;
+    const found = (q, all, name, rest) => all.map(x => [rank(q, name(x), rest(x)), x]).filter(r => r[0]).sort((a, b) => b[0] - a[0]).map(r => r[1]);
+
+    function openApp(app) {
+      close();
+      el('a', { href: safeUrl(app.url), ...(state.settings.openInNewTab ? { target: '_blank', rel: 'noopener noreferrer' } : {}) }).click();
+    }
+    function goTo(cat) {
+      close();
+      if (collapsed.delete(cat)) localStorage.setItem('homet.collapsed', JSON.stringify([...collapsed]));
+      if (state.query) { state.query = ''; search.value = ''; }
+      render();
+      [...document.querySelectorAll('.group')].find(g => g.dataset.cat === cat)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    function highlight(i) {
+      if (!items.length) return;
+      active = (i + items.length) % items.length;
+      items.forEach((it, n) => it.row.setAttribute('aria-selected', String(n === active)));
+      items[active].row.scrollIntoView({ block: 'nearest' });
+      input.setAttribute('aria-activedescendant', items[active].row.id);
+    }
+    function draw() {
+      const q = plain(input.value.trim());
+      items = [];
+      list.replaceChildren();
+      const section = (title, entries) => {
+        if (!entries.length) return;
+        list.append(el('div', { class: 'cmd-title' }, title));
+        for (const { visual, label, meta, run } of entries) {
+          const n = items.length;
+          const row = el('div', { class: 'cmd-row', id: 'cmd-' + n, role: 'option', onClick: run, onMousemove: () => { if (active !== n) highlight(n); } },
+            visual, el('span', { class: 'cmd-label' }, label), el('span', { class: 'cmd-meta' }, meta));
+          list.append(row);
+          items.push({ row, run });
+        }
+      };
+      section('Applis', found(q, state.apps, a => a.name, a => `${a.category} ${a.description} ${a.url}`)
+        .map(app => ({ visual: iconFor(app), label: app.name, meta: app.category || '', run: () => openApp(app) })));
+      const cats = state.categories.map(c => ({ name: c, count: state.apps.filter(a => (a.category || '').trim() === c).length })).filter(c => c.count);
+      section('Catégories', found(q, cats, c => c.name, () => '')
+        .map(c => ({ visual: el('span', { class: 'ico cmd-folder' }, icon('folder', 16)), label: c.name, meta: c.count + (c.count > 1 ? ' applis' : ' appli'), run: () => goTo(c.name) })));
+      if (!items.length) list.append(el('p', { class: 'cmd-empty' }, `Aucun résultat pour « ${input.value.trim()} »`));
+      highlight(0);
+    }
+
+    input.addEventListener('input', draw);
+    overlay.addEventListener('keydown', e => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); highlight(active + 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); highlight(active - 1); }
+      else if (e.key === 'Enter') { e.preventDefault(); items[active]?.run(); }
+      else if (e.key === 'Escape') { e.preventDefault(); close(); }
+      else if (e.key === 'Tab') e.preventDefault();
+    });
+    document.body.append(overlay);
+    draw();
+    input.focus();
+  }
+  document.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'k' || state.settings.noPalette) return;
+    e.preventDefault();   // sinon le navigateur ouvre sa propre recherche
+    const open = document.querySelector('.cmd-overlay');
+    if (open) open.remove();
+    else if (!document.querySelector('.overlay')) openPalette();
+  });
 
   /* ---------- recherche ---------- */
   const search = $('search');

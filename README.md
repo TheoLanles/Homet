@@ -19,6 +19,7 @@
 - **Icônes automatiques** depuis [Dashboard Icons](https://dashboardicons.com/) à partir du nom de l'appli, avec sélecteur. Le serveur les télécharge une fois et les garde dans `data/icons` (le navigateur ne contacte aucun tiers). Sinon : favicon du site, puis lettre.
 - **État des applis** : pastille en ligne / hors ligne, **latence en ms**, code HTTP et raison de l'échec au survol, test HTTP ou **TCP**, adresse de test personnalisée par appli.
 - **Recherche** rapide (touche `/`).
+- **Palette de commandes** `Ctrl K` (ou `⌘ K`) : ouvrir une appli ou aller à une catégorie ; désactivable dans les réglages.
 - **Plugins JS** dans le dossier `plugins/`, qui réutilisent les composants d'interface de Homet.
 - **Tout se désactive** dans les réglages : pastille, latence, détails, icônes automatiques, barre de recherche, description, ouverture dans un nouvel onglet…
 - **Export / import** de la configuration en JSON.
