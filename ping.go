@@ -4,12 +4,14 @@ package main
 //
 //	GET /api/ping?ip=192.168.1.20  -> {up, ms}
 //
-// Utilise la commande ping du système : aucun droit particulier pour Homet. Sans session, seules les
+// Utilise la commande ping du système ; si elle est refusée au service (pas de droit ICMP), la machine est
+// considérée en ligne quand elle répond à une connexion TCP, même par un refus. Sans session, seules les
 // adresses enregistrées dans le plugin Wake-on-LAN sont acceptées, pour ne pas servir à explorer le réseau.
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"os/exec"
@@ -17,6 +19,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -70,10 +73,37 @@ func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "ping", args...).CombinedOutput()
 	up, ms := parsePing(string(out), windows)
-	// ping sort en erreur quand la machine ne répond pas ; une erreur sans sortie vient du serveur
-	if err != nil && len(out) == 0 {
-		http.Error(w, "ping impossible sur le serveur", 500)
+	// ping sort en erreur quand la machine ne répond pas ; une erreur de droits ou sans sortie vient du serveur
+	if err != nil && (len(out) == 0 || strings.Contains(string(out), "not permitted")) {
+		up, ms = tcpAlive(r.Context(), ip.String(), probePorts)
+		writeJSON(w, 200, map[string]any{"up": up, "ms": ms, "method": "tcp"})
 		return
 	}
-	writeJSON(w, 200, map[string]any{"up": up && err == nil, "ms": ms})
+	writeJSON(w, 200, map[string]any{"up": up && err == nil, "ms": ms, "method": "ping"})
+}
+
+// ports courants d'un PC, d'un NAS ou d'un serveur
+var probePorts = []string{"22", "80", "443", "445", "3389", "139", "135", "5000", "8006", "8080"}
+
+// tcpAlive : une connexion acceptée ou refusée prouve que la machine répond ; le silence, non.
+func tcpAlive(ctx context.Context, host string, ports []string) (bool, int) {
+	ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	answers := make(chan bool, len(ports))
+	for _, port := range ports {
+		go func() {
+			conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", net.JoinHostPort(host, port))
+			if err == nil {
+				conn.Close()
+			}
+			answers <- err == nil || errors.Is(err, syscall.ECONNREFUSED)
+		}()
+	}
+	for range ports {
+		if <-answers {
+			return true, int(time.Since(start).Milliseconds())
+		}
+	}
+	return false, 0
 }

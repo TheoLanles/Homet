@@ -2,14 +2,17 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -450,5 +453,20 @@ func TestPing(t *testing.T) {
 	}
 	if code := do(s, s.handlePing, "GET", "/api/ping?ip=192.168.1.20", "").Code; code != 401 {
 		t.Errorf("adresse inconnue sans session : %d", code)
+	}
+}
+
+func TestTCPAlive(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	if up, _ := tcpAlive(context.Background(), "127.0.0.1", []string{port}); !up {
+		t.Error("port ouvert non détecté")
+	}
+	l.Close() // port fermé : le refus prouve quand même que la machine répond
+	if up, _ := tcpAlive(context.Background(), "127.0.0.1", []string{port}); !up && runtime.GOOS == "linux" {
+		t.Error("refus de connexion non compté comme réponse")
 	}
 }

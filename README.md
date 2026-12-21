@@ -81,7 +81,7 @@ Après 5 mots de passe faux en 15 minutes, l'adresse doit attendre 15 minutes (r
 
 `POST /api/wol` avec `{"mac":"aa:bb:cc:dd:ee:ff","broadcast":"192.168.1.255"}` envoie un paquet de réveil sur le réseau local (`broadcast` facultatif). Homet n'a pas d'interface pour cela : c'est à un plugin de l'appeler. Une session est demandée si un mot de passe est défini.
 
-`GET /api/ping?ip=192.168.1.20` indique si une machine du réseau local répond (`{up, ms}`), avec la commande `ping` du serveur. Sans session, seules les adresses enregistrées dans le plugin Wake-on-LAN sont acceptées.
+`GET /api/ping?ip=192.168.1.20` indique si une machine du réseau local répond (`{up, ms}`), avec la commande `ping` du serveur ; si le service n'a pas le droit de l'utiliser, par une connexion TCP sur les ports courants (un PC dont le pare-feu ignore tout apparaît alors hors ligne). Sans session, seules les adresses enregistrées dans le plugin Wake-on-LAN sont acceptées.
 
 ## Sauvegardes
 
