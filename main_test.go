@@ -432,3 +432,23 @@ func TestMagicPacket(t *testing.T) {
 		t.Errorf("diffusion locale refusée : %v", err)
 	}
 }
+
+func TestPing(t *testing.T) {
+	if up, ms := parsePing("64 bytes from 192.168.1.20: icmp_seq=1 ttl=64 time=0.431 ms", false); !up || ms != 0 {
+		t.Errorf("linux : %v %d", up, ms)
+	}
+	if up, ms := parsePing("Réponse de 192.168.1.20 : octets=32 temps=3 ms TTL=64", true); !up || ms != 3 {
+		t.Errorf("windows : %v %d", up, ms)
+	}
+	if up, _ := parsePing("Réponse de 192.168.1.1 : Impossible de joindre l'hôte de destination.", true); up {
+		t.Error("hôte inaccessible vu comme en ligne")
+	}
+	s := newTestServer(t)
+	do(s, s.handlePassword, "POST", "/api/auth/password", `{"password":"motdepasse"}`)
+	if code := do(s, s.handlePing, "GET", "/api/ping?ip=8.8.8.8", "").Code; code != 400 {
+		t.Errorf("adresse publique : %d", code)
+	}
+	if code := do(s, s.handlePing, "GET", "/api/ping?ip=192.168.1.20", "").Code; code != 401 {
+		t.Errorf("adresse inconnue sans session : %d", code)
+	}
+}

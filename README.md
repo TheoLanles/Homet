@@ -81,6 +81,8 @@ Après 5 mots de passe faux en 15 minutes, l'adresse doit attendre 15 minutes (r
 
 `POST /api/wol` avec `{"mac":"aa:bb:cc:dd:ee:ff","broadcast":"192.168.1.255"}` envoie un paquet de réveil sur le réseau local (`broadcast` facultatif). Homet n'a pas d'interface pour cela : c'est à un plugin de l'appeler. Une session est demandée si un mot de passe est défini.
 
+`GET /api/ping?ip=192.168.1.20` indique si une machine du réseau local répond (`{up, ms}`), avec la commande `ping` du serveur. Sans session, seules les adresses enregistrées dans le plugin Wake-on-LAN sont acceptées.
+
 ## Sauvegardes
 
 Avant chaque modification de la configuration, l'ancienne est copiée dans `data/backups/` : toujours si une appli ou une catégorie disparaît, sinon au plus une fois toutes les 10 minutes. Le nombre gardé se choisit (4 à 12) dans Réglages > Données, où l'on peut aussi sauvegarder à la demande et restaurer. Les images téléversées, les plugins et le jeton Grafana n'en font pas partie.
