@@ -50,7 +50,7 @@ jobs:
           mkdir -p "dist/$name/plugins"
           go build -trimpath -ldflags "-s -w -X main.buildDate=$(date -u +%Y-%m-%dT%H:%M)" -o "dist/$name/homet$ext" .
           cp plugins/clock.js "dist/$name/plugins/"
-          cp grafana.js README.md "dist/$name/"
+          cp README.md "dist/$name/"
           cd dist
           if [ "$GOOS" = windows ]; then zip -qr "$name.zip" "$name"; else tar -czf "$name.tar.gz" "$name"; fi
       - uses: actions/upload-artifact@v7
