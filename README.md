@@ -72,6 +72,12 @@ Le dossier [`deploy/`](deploy/) contient de quoi installer Homet comme service s
 
 Le numéro de version est dans le fichier [`VERSION`](VERSION) ; la date de build est ajoutée au déploiement. Les deux apparaissent en haut des réglages.
 
+## Installer un plugin
+
+Réglages > Plugins : dépose un fichier `.js` dans la zone (512 Ko au plus). Il est enregistré dans `data/plugins/`, donc conservé lors des déploiements, et peut être désinstallé au même endroit. Les plugins livrés avec Homet ne peuvent pas être remplacés par ce moyen.
+
+**Un plugin s'exécute dans le navigateur de tous les visiteurs.** Comme Homet n'a pas d'authentification, toute personne du réseau peut en installer. Pour l'interdire, lance Homet avec `-no-plugin-upload` (ou `HOMET_NO_PLUGIN_UPLOAD=1`).
+
 ## Écrire un plugin
 
 Un fichier `plugins/mon-plugin.js` :

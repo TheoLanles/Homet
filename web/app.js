@@ -525,7 +525,7 @@
       select({ label: 'Fréquence de vérification', value: String(s.statusInterval || 30), onChange: v => { s.statusInterval = +v; save(); pollStatus(); },
         options: [{ value: '10', label: '10 secondes' }, { value: '30', label: '30 secondes' }, { value: '60', label: '1 minute' }, { value: '300', label: '5 minutes' }] }).root,
       el('h4', {}, 'Fond'), bgSeg, bgBox,
-      el('h4', {}, 'Plugins'), plugBox, ...pluginExtra.flat(),
+      el('h4', {}, 'Plugins'), plugBox, pluginInstaller(), ...pluginExtra.flat(),
       el('h4', {}, 'Données'),
       el('div', { class: 'inline', style: { marginBottom: '14px' } }, button({ label: 'Exporter', onClick: exp }), button({ label: 'Importer', onClick: () => imp.click() }), imp));
     body.append(el('h4', {}, 'Écran mural'), el('div', { class: 'field' }, el('small', {}, 'Lecture seule, plein écran au premier clic. Ajoute =1.25 à l’adresse pour agrandir.'), button({ label: 'Ouvrir en mode kiosque', onClick: () => { location.search = 'kiosk'; } })));
@@ -585,6 +585,43 @@
   slotEls.forEach(sl => mo.observe(sl, { childList: true }));
   mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+
+  /* ---------- installation de plugins (glisser-déposer) ---------- */
+  function pluginInstaller() {
+    const box = el('div', {});
+    const send = async file => {
+      if (!file) return;
+      if (!/\.js$/i.test(file.name)) return toast('Seuls les fichiers .js sont des plugins', 'error');
+      if (!await confirm('Installer « ' + file.name + ' » ? Ce code s’exécutera chez tous les visiteurs de Homet. N’installe qu’un plugin dont tu connais la provenance.', { okLabel: 'Installer' })) return;
+      const body = new FormData(); body.append('file', file);
+      try {
+        const r = await fetch('/api/plugins/installed', { method: 'POST', body });
+        if (!r.ok) throw new Error((await r.text()).trim());
+        location.reload();
+      } catch (e) { toast('Installation impossible : ' + e.message, 'error'); }
+    };
+    fetch('/api/plugins/installed').then(r => r.json()).then(({ enabled, files }) => {
+      if (!enabled) return box.append(el('p', { class: 'sub' }, 'L’installation de plugins est désactivée sur ce serveur.'));
+      const input = el('input', { type: 'file', accept: '.js', hidden: true });
+      input.addEventListener('change', () => { send(input.files[0]); input.value = ''; });
+      const zone = el('button', { type: 'button', class: 'dropzone', onClick: () => input.click() }, 'Dépose un plugin .js ici, ou clique pour le choisir');
+      zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('over'); });
+      zone.addEventListener('dragleave', () => zone.classList.remove('over'));
+      zone.addEventListener('drop', e => { e.preventDefault(); zone.classList.remove('over'); send(e.dataTransfer.files[0]); });
+      // un fichier lâché à côté de la zone ne doit pas remplacer la page
+      const overlay = box.closest('.overlay');
+      if (overlay) ['dragover', 'drop'].forEach(t => overlay.addEventListener(t, e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }));
+      const rows = files.map(name => el('div', { class: 'cat-row' },
+        el('span', { style: { flex: '1', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis' } }, name),
+        iconButton({ icon: 'trash', title: 'Désinstaller ' + name, onClick: async () => {
+          if (!await confirm('Désinstaller « ' + name + ' » ?', { okLabel: 'Désinstaller', danger: true })) return;
+          const r = await fetch('/api/plugins/installed/' + encodeURIComponent(name), { method: 'DELETE' });
+          if (r.ok) location.reload(); else toast('Suppression impossible', 'error');
+        } })));
+      box.append(zone, input, rows.length ? el('div', { class: 'cat-list' }, rows) : '');
+    }).catch(() => {});
+    return box;
+  }
 
   /* ---------- recherche ---------- */
   const search = $('search');

@@ -34,12 +34,12 @@
 
   // Recharge quand la configuration ou la version change (modifications faites depuis un autre appareil).
   async function snapshot() {
-    const [config, page] = await Promise.all(['/api/config', '/'].map(async u => {
+    const [config, plugins, page] = await Promise.all(['/api/config', '/api/plugins', '/'].map(async u => {
       const r = await fetch(u, { cache: 'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.text();
     }));
-    return config + (page.match(/__HOMET_VERSION__=\{[^}]*\}/) || [''])[0];
+    return config + plugins + (page.match(/__HOMET_VERSION__=\{[^}]*\}/) || [''])[0];
   }
   let first;
   async function check() {

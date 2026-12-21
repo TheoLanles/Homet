@@ -367,3 +367,6 @@ main { max-width: 1440px; margin: 0 auto; padding: 8px max(32px, env(safe-area-i
 .kiosk-exit { position: fixed; right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 40; text-decoration: none; color: var(--text); transition: opacity 200ms var(--ease); }
 .kiosk.idle .kiosk-exit { opacity: 0; pointer-events: none; }
 @media (width <= 40em) { .kiosk #widgets-c { display: contents; } }
+
+.dropzone { display: block; width: 100%; margin: 8px 0 12px; padding: 20px 16px; cursor: pointer; font: inherit; color: var(--text-2); background: transparent; border: 1px dashed var(--line-strong); border-radius: 12px; transition: border-color 150ms var(--ease), background-color 150ms var(--ease); }
+.dropzone:hover, .dropzone.over { border-color: var(--accent); background: var(--card); color: var(--text); }

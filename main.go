@@ -26,7 +26,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -222,12 +221,13 @@ func (s *Store) save() error {
 // ---------- serveur ----------
 
 type Server struct {
-	store      *Store
-	dataDir    string
-	pluginsDir string
-	idxMu      sync.Mutex
-	lqipMu     sync.Mutex
-	lqipCache  map[string]string
+	store          *Store
+	dataDir        string
+	pluginsDir     string
+	noPluginUpload bool
+	idxMu          sync.Mutex
+	lqipMu         sync.Mutex
+	lqipCache      map[string]string
 }
 
 // lqip renvoie une miniature floue (data URI JPEG d'environ 1 Ko) de l'image de fond téléversée.
@@ -372,22 +372,6 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]string{"url": "/uploads/" + name})
 }
 
-func (s *Server) listPlugins() []string {
-	list := []string{}
-	entries, _ := os.ReadDir(s.pluginsDir)
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(strings.ToLower(e.Name()), ".js") && !strings.HasPrefix(e.Name(), "_") {
-			list = append(list, e.Name())
-		}
-	}
-	sort.Strings(list)
-	return list
-}
-
-func (s *Server) handlePlugins(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.listPlugins())
-}
-
 // handleIndex sert la page avec la config et les plugins déjà injectés :
 // le premier rendu utilise directement les préférences, sans attendre d'appel réseau
 // (c'est ce qui évite le clignotement au rechargement).
@@ -402,8 +386,10 @@ func (s *Server) handleIndex(index []byte) http.HandlerFunc {
 		var tags strings.Builder
 		for _, name := range s.listPlugins() {
 			v := int64(0)
-			if fi, err := os.Stat(filepath.Join(s.pluginsDir, name)); err == nil {
-				v = fi.ModTime().Unix()
+			if p, ok := s.pluginPath(name); ok {
+				if fi, err := os.Stat(p); err == nil {
+					v = fi.ModTime().Unix()
+				}
 			}
 			fmt.Fprintf(&tags, "<script src=\"/plugins/%s?v=%d\"></script>\n  ", url.PathEscape(name), v)
 		}
@@ -697,6 +683,7 @@ func main() {
 	host := flag.String("host", envOr("HOMET_HOST", "0.0.0.0"), "adresse d'écoute")
 	dataDir := flag.String("data", envOr("HOMET_DATA", "data"), "dossier de données (config + uploads)")
 	pluginsDir := flag.String("plugins", envOr("HOMET_PLUGINS", "plugins"), "dossier des plugins JS")
+	noUpload := flag.Bool("no-plugin-upload", os.Getenv("HOMET_NO_PLUGIN_UPLOAD") != "", "interdit d'installer des plugins depuis l'interface")
 	flag.Parse()
 
 	for _, d := range []string{*dataDir, filepath.Join(*dataDir, "uploads"), *pluginsDir} {
@@ -708,7 +695,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	srv := &Server{store: store, dataDir: *dataDir, pluginsDir: *pluginsDir}
+	srv := &Server{store: store, dataDir: *dataDir, pluginsDir: *pluginsDir, noPluginUpload: *noUpload}
 
 	sub, err := fs.Sub(webFS, "web")
 	if err != nil {
@@ -726,7 +713,10 @@ func main() {
 	mux.HandleFunc("/favicon.svg", srv.handleFavicon)
 	mux.HandleFunc("GET /api/icon/{name}", srv.handleIcon)
 	mux.HandleFunc("GET /api/icons", srv.handleIcons)
-	mux.Handle("/plugins/", noCache(http.StripPrefix("/plugins/", http.FileServer(http.Dir(*pluginsDir)))))
+	mux.Handle("/plugins/", noCache(http.HandlerFunc(srv.handlePluginFile)))
+	mux.HandleFunc("GET /api/plugins/installed", srv.handleInstalledList)
+	mux.HandleFunc("POST /api/plugins/installed", srv.handlePluginInstall)
+	mux.HandleFunc("DELETE /api/plugins/installed/{name}", srv.handlePluginRemove)
 	// noms uniques (horodatage) : le navigateur peut garder les images sans revalider
 	uploads := http.StripPrefix("/uploads/", http.FileServer(http.Dir(filepath.Join(*dataDir, "uploads"))))
 	mux.HandleFunc("/uploads/", func(w http.ResponseWriter, r *http.Request) {
