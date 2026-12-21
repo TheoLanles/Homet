@@ -94,6 +94,10 @@ Réglages > Plugins : dépose un fichier `.js` dans la zone (512 Ko au plus). Il
 
 **Un plugin s'exécute dans le navigateur de tous les visiteurs.** Sans mot de passe d'édition, toute personne du réseau peut en installer. Pour l'interdire, lance Homet avec `-no-plugin-upload` (ou `HOMET_NO_PLUGIN_UPLOAD=1`).
 
+## Recevoir des données d’une autre machine
+
+`POST /api/push/{nom}` enregistre un JSON (64 Ko au plus) envoyé avec `Authorization: Bearer <jeton>`, le jeton étant le contenu de `data/push.token` (32 caractères au moins). `GET /api/push/{nom}` le rend, à un widget par exemple. Sans ce fichier, l’envoi est désactivé.
+
 ## Écrire un plugin
 
 Un fichier `plugins/mon-plugin.js` :
