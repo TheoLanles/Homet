@@ -238,13 +238,12 @@
   let dragId = null;
   function tile(app) {
     const s = state.settings;
-    const a = el('a', { class: 'tile', href: safeUrl(app.url), dataset: { id: app.id }, title: app.url },
+    const a = el('a', { class: 'tile', href: safeUrl(app.url), dataset: { id: app.id } },
       iconFor(app),
       el('span', { class: 'meta' },
         el('span', { class: 'name' },
           s.showStatus && app.check !== 'off' && el('i', { class: 'dot' , dataset: { dot: app.id } }),
           el('span', { class: 'nm' }, app.name),
-          app.private && el('span', { class: 'priv', title: 'Privée : visible seulement une fois connecté' }, icon('lock', 12)),
           s.showLatency && app.check !== 'off' && el('span', { class: 'lat', dataset: { lat: app.id } })),
         s.showDescription && app.description && el('span', { class: 'desc' }, app.description)),
       el('span', { class: 'tools' },
