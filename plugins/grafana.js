@@ -12,6 +12,7 @@
 //    scale     multiplicateur appliqué à la valeur (ex. 1/1e6 pour passer des octets aux Mo)
 //    graph     minutes d'historique à tracer en courbe ; absent = valeur seule
 //    refresh   secondes entre deux mises à jour (30 par défaut)
+//    transparent  true : sans fond ni bordure
 //    series    true : affiche toutes les séries (jusqu'à 3) avec leur courbe, ex. Download et Upload
 //    labels    étiquettes des séries dans l'ordre reçu, ex. ['↓', '↑'] (sinon le nom de la série)
 //    format    fonction valeur -> texte, ex. bits (débit auto en Kb/s, Mb/s, Gb/s) ; remplace unit, scale, decimals
@@ -26,7 +27,7 @@ const bits = v => { const u = ['b/s', 'Kb/s', 'Mb/s', 'Gb/s']; let i = 0; while 
 
 const WIDGETS = [
   {
-    title: 'Réseau', series: true, labels: ['↓', '↑'], format: bits, graph: 30,
+    title: 'Réseau', transparent: true, series: true, labels: ['↓', '↑'], format: bits, graph: 30,
     query: `from(bucket: "network")
   |> range(start: v.timeRangeStart, stop: v.timeRangeStop)
   |> filter(fn: (r) => r._measurement == "interface")
@@ -76,6 +77,7 @@ Homet.plugin({
     for (const w of WIDGETS) {
       ctx.addWidget({
         title: w.title,
+        transparent: !!w.transparent,
         render(root) {
           const label = w.series ? null : el('div', { style: 'font:12px/16px var(--font);color:var(--text-3)' }, w.title || '');
           const value = el('div', { style: w.series ? 'display:grid;gap:2px;font:500 13px/18px var(--mono);font-variant-numeric:tabular-nums;color:var(--text)' : 'font:500 20px/24px var(--mono);font-variant-numeric:tabular-nums;color:var(--text)' }, '…');
