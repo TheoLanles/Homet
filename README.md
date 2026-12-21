@@ -6,7 +6,7 @@
 
 <p align="center">
   Tableau de bord de liens pour homelab.<br>
-  Go (bibliothèque standard) + HTML/CSS/JS, un seul binaire, sans login, sans dépendance.
+  Go (bibliothèque standard) + HTML/CSS/JS, un seul binaire, mot de passe d’édition facultatif, sans dépendance.
 </p>
 
 ---
