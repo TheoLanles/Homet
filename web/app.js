@@ -437,6 +437,7 @@
     return el('p', { class: 'version' }, 'Homet v' + (v.v || '?') + build);
   }
 
+  let settingsPane = 'general';   // dernière section ouverte
   function openSettings() {
     const s = state.settings, b = s.background;
     const live = () => { applySettings(); save(); };
@@ -445,10 +446,11 @@
     // Général
     const name = field({ label: 'Nom de l’application', value: s.name, placeholder: 'Homet', onInput: v => { s.name = v.trim() || 'Homet'; live(); } });
     const themeSeg = seg([['dark', 'Sombre'], ['light', 'Clair'], ['auto', 'Auto']], s.theme, v => { s.theme = v; live(); redrawBg(); });
-    const swatches = el('div', { class: 'inline', style: { flexWrap: 'wrap', marginBottom: '14px' } }, ACCENTS.map(c =>
-      el('button', { type: 'button', title: c, 'aria-label': 'Accent ' + c, style: { width: '26px', height: '26px', borderRadius: '50%', background: c, border: '2px solid var(--line-strong)', cursor: 'pointer', padding: 0 },
-        onClick: () => { s.accent = c; accent.input.value = c; live(); } })));
-    const accent = colorField({ label: 'Couleur d’accent', value: s.accent, onInput: v => { s.accent = v; live(); } });
+    const swatches = el('div', { class: 'swatches', role: 'group', 'aria-label': 'Couleurs proposées' }, ACCENTS.map(c =>
+      el('button', { type: 'button', class: 'swatch' + (c.toLowerCase() === String(s.accent).toLowerCase() ? ' on' : ''), title: c, 'aria-label': 'Accent ' + c, style: { background: c },
+        onClick: e => { s.accent = c; accent.input.value = c; markSwatch(e.currentTarget); live(); } })));
+    const markSwatch = on => swatches.querySelectorAll('.swatch').forEach(x => x.classList.toggle('on', x === on));
+    const accent = colorField({ label: 'Couleur d’accent', value: s.accent, onInput: v => { s.accent = v; markSwatch(null); live(); } });
 
     // Fond
     const bgBox = el('div', {});
@@ -488,7 +490,7 @@
         } }).root,
         p.description && el('small', {}, p.description + (p.version ? ' · v' + p.version : ''))));
     }
-    const pluginExtra = pluginSettings.map(ps => { const box = el('div', {}); try { ps.render(box); } catch (e) { box.textContent = 'Erreur plugin : ' + e.message; } return [el('h4', {}, ps.title), box]; });
+    const pluginExtra = pluginSettings.map(ps => { const box = el('div', {}); try { ps.render(box); } catch (e) { box.textContent = 'Erreur plugin : ' + e.message; } return { title: ps.title, box }; });
 
     // Données
     const imp = el('input', { type: 'file', accept: 'application/json', hidden: true });
@@ -506,30 +508,71 @@
       a.click(); URL.revokeObjectURL(a.href);
     };
 
-    body.append(
-      versionLine(),
-      el('h4', {}, 'Général'), name.root,
-      el('div', { class: 'field' }, el('label', {}, 'Thème'), themeSeg),
-      accent.root, swatches,
-      toggle({ label: 'Ouvrir les liens dans un nouvel onglet', checked: s.openInNewTab, onChange: v => { s.openInNewTab = v; save(); render(); } }).root,
-      toggle({ label: 'Afficher la barre de recherche', checked: !s.hideSearch, onChange: v => {
-        s.hideSearch = !v; if (!v) { search.value = ''; state.query = ''; render(); }
-        applySettings(); save();
-      } }).root,
-      toggle({ label: 'Icônes automatiques (Dashboard Icons)', checked: !s.noDashboardIcons, onChange: v => { s.noDashboardIcons = !v; save(); render(); } }).root,
-      toggle({ label: 'Afficher la description', checked: s.showDescription, onChange: v => { s.showDescription = v; save(); render(); } }).root,
-      toggle({ label: 'Pastille d’état (en ligne / hors ligne)', checked: s.showStatus, onChange: v => { s.showStatus = v; save(); render(); pollStatus(); } }).root,
-      toggle({ label: 'Afficher la latence (ms), avec ou sans pastille', checked: !!s.showLatency, onChange: v => { s.showLatency = v; save(); render(); pollStatus(); } }).root,
-      toggle({ label: 'Détails au survol (code HTTP, raison de l’échec)', checked: !s.noStatusDetails, onChange: v => { s.noStatusDetails = !v; save(); render(); } }).root,
-      toggle({ label: 'Vérifier les certificats TLS (sinon auto-signés acceptés)', checked: !!s.strictTls, onChange: v => { s.strictTls = v; save(); setTimeout(pollStatus, 600); } }).root,
-      select({ label: 'Fréquence de vérification', value: String(s.statusInterval || 30), onChange: v => { s.statusInterval = +v; save(); pollStatus(); },
-        options: [{ value: '10', label: '10 secondes' }, { value: '30', label: '30 secondes' }, { value: '60', label: '1 minute' }, { value: '300', label: '5 minutes' }] }).root,
-      el('h4', {}, 'Fond'), bgSeg, bgBox,
-      el('h4', {}, 'Plugins'), plugBox, pluginInstaller(), ...pluginExtra.flat(),
-      el('h4', {}, 'Données'),
-      el('div', { class: 'inline', style: { marginBottom: '14px' } }, button({ label: 'Exporter', onClick: exp }), button({ label: 'Importer', onClick: () => imp.click() }), imp));
-    body.append(el('h4', {}, 'Écran mural'), el('div', { class: 'field' }, el('small', {}, 'Lecture seule, plein écran au premier clic. Ajoute =1.25 à l’adresse pour agrandir.'), button({ label: 'Ouvrir en mode kiosque', onClick: () => { location.search = 'kiosk'; } })));
+    // Une ligne = libellé (et précision) à gauche, interrupteur à droite.
+    const opt = (label, hint, checked, onChange) => {
+      const t = toggle({ label, checked, onChange });
+      if (hint) t.root.querySelector('.toggle-label').append(el('small', {}, hint));
+      return t.root;
+    };
+    const group = (...rows) => el('div', { class: 'set-group' }, ...rows);
+    const frequency = select({ label: 'Fréquence de vérification', value: String(s.statusInterval || 30), onChange: v => { s.statusInterval = +v; save(); pollStatus(); },
+      options: [{ value: '10', label: '10 secondes' }, { value: '30', label: '30 secondes' }, { value: '60', label: '1 minute' }, { value: '300', label: '5 minutes' }] }).root;
+
+    const panes = [
+      { id: 'general', title: 'Général', content: [
+        name.root,
+        group(
+          opt('Barre de recherche', 'Raccourci /', !s.hideSearch, v => {
+            s.hideSearch = !v; if (!v) { search.value = ''; state.query = ''; render(); }
+            applySettings(); save();
+          }),
+          opt('Ouvrir les liens dans un nouvel onglet', '', s.openInNewTab, v => { s.openInNewTab = v; save(); render(); }),
+          opt('Description des applis', '', s.showDescription, v => { s.showDescription = v; save(); render(); }),
+          opt('Icônes automatiques', 'Depuis Dashboard Icons', !s.noDashboardIcons, v => { s.noDashboardIcons = !v; save(); render(); })),
+        el('h4', {}, 'Écran mural'),
+        el('p', { class: 'set-note' }, 'Lecture seule, plein écran au premier clic. Ajoute =1.25 à l’adresse pour agrandir'),
+        button({ label: 'Ouvrir en mode kiosque', onClick: () => { location.search = 'kiosk'; } }),
+      ] },
+      { id: 'look', title: 'Apparence', content: [
+        el('div', { class: 'field' }, el('label', {}, 'Thème'), themeSeg),
+        accent.root, swatches,
+        el('h4', {}, 'Fond'), bgSeg, bgBox,
+      ] },
+      { id: 'status', title: 'État des applis', content: [
+        group(
+          opt('Pastille d’état', 'En ligne ou hors ligne', s.showStatus, v => { s.showStatus = v; save(); render(); pollStatus(); }),
+          opt('Latence en ms', 'Avec ou sans pastille', !!s.showLatency, v => { s.showLatency = v; save(); render(); pollStatus(); }),
+          opt('Détails au survol', 'Code HTTP et raison de l’échec', !s.noStatusDetails, v => { s.noStatusDetails = !v; save(); render(); }),
+          opt('Vérifier les certificats TLS', 'Désactivé, les certificats auto-signés sont acceptés', !!s.strictTls, v => { s.strictTls = v; save(); setTimeout(pollStatus, 600); })),
+        frequency,
+      ] },
+      { id: 'plugins', title: 'Plugins', content: [plugBox, el('h4', {}, 'Installer'), pluginInstaller()] },
+      ...pluginExtra.map(p => ({ id: 'plugin:' + p.title, title: p.title, content: [p.box] })),
+      { id: 'data', title: 'Données', content: [
+        el('p', { class: 'set-note' }, 'Applis, catégories et réglages dans un fichier JSON. Importer remplace la configuration actuelle'),
+        el('div', { class: 'set-actions' }, button({ label: 'Exporter', onClick: exp }), button({ label: 'Importer', onClick: () => imp.click() }), imp),
+      ] },
+    ];
+
+    const tabs = [], views = [];
+    const show = id => {
+      settingsPane = id;
+      tabs.forEach(t => { const on = t.dataset.pane === id; t.classList.toggle('on', on); t.setAttribute('aria-current', on ? 'page' : 'false'); });
+      views.forEach(v => { v.hidden = v.dataset.pane !== id; });
+      body.parentElement && (body.parentElement.scrollTop = 0);
+      const view = views.find(v => !v.hidden); if (view) view.scrollTop = 0;
+      // sur téléphone les sections défilent horizontalement : garder la section active visible
+      requestAnimationFrame(() => tabs.find(t => t.dataset.pane === id)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+    };
+    for (const p of panes) {
+      tabs.push(el('button', { type: 'button', class: 'set-tab', dataset: { pane: p.id }, onClick: () => show(p.id) }, p.title));
+      views.push(el('section', { class: 'set-pane', dataset: { pane: p.id } }, el('h3', {}, p.title), ...p.content));
+    }
+    body.className = 'settings';
+    body.append(el('nav', { class: 'set-nav', 'aria-label': 'Sections' }, ...tabs, versionLine()), el('div', { class: 'set-views' }, ...views));
+    show(panes.some(p => p.id === settingsPane) ? settingsPane : 'general');
     const m = modal({ title: 'Réglages', body, wide: true, actions: [button({ label: 'Terminé', variant: 'primary', onClick: () => m.close() })] });
+    m.root.classList.add('modal-settings');
   }
 
   function seg(options, value, onPick) {

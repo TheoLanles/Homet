@@ -370,3 +370,41 @@ main { max-width: 1440px; margin: 0 auto; padding: 8px max(32px, env(safe-area-i
 
 .dropzone { display: block; width: 100%; margin: 8px 0 12px; padding: 20px 16px; cursor: pointer; font: inherit; color: var(--text-2); background: transparent; border: 1px dashed var(--line-strong); border-radius: 12px; transition: border-color 150ms var(--ease), background-color 150ms var(--ease); }
 .dropzone:hover, .dropzone.over { border-color: var(--accent); background: var(--card); color: var(--text); }
+
+/* ---- réglages : menu à gauche, une section à la fois ---- */
+.modal-settings { width: min(760px, 100%); height: min(600px, 100%); display: flex; flex-direction: column; }
+.modal-settings .modal-head { padding: 12px 12px 12px 24px; border-bottom: 1px solid var(--line); }
+.modal-settings .modal-body { flex: 1; min-height: 0; overflow: hidden; padding: 0; }
+.modal-settings .modal-foot { padding: 12px 16px; border-top: 1px solid var(--line); }
+.settings { display: grid; grid-template-columns: 192px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; }
+.set-nav { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-right: 1px solid var(--line); overflow: auto; }
+.set-tab { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 0 12px; text-align: left; font: inherit; font-size: 14px; color: var(--text-2); background: none; border: 0; border-radius: 8px; cursor: pointer; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
+.set-tab:hover { color: var(--text); background: var(--card); }
+.set-tab.on { color: var(--text); background: var(--card); box-shadow: var(--highlight); }
+/* repère : une petite tuile d'accent, comme dans le logo */
+.set-tab.on::after { content: ""; flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--accent); }
+.set-nav .version { margin: auto 0 0; padding: 12px 12px 4px; }
+.set-views { min-height: 0; display: grid; }
+.set-pane { min-height: 0; overflow: auto; padding: 20px 24px 24px; }
+.set-pane h3 { margin: 0 0 16px; font-size: 18px; line-height: 24px; font-weight: 500; }
+.modal-settings .set-pane h4 { margin: 24px 0 8px; font-size: 13px; line-height: 16px; font-weight: 500; color: var(--text-3); }
+.set-note { margin: 0 0 12px; font-size: 13px; line-height: 20px; color: var(--text-2); }
+.set-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.set-group { margin-bottom: 16px; }
+.settings .toggle { flex-direction: row-reverse; justify-content: space-between; gap: 16px; min-height: 48px; margin: 0; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.settings .toggle-label { flex: 1; min-width: 0; }
+.settings .toggle-label small { display: block; font-size: 12px; line-height: 16px; color: var(--text-3); }
+.settings .plugin-row { padding: 0 0 8px; border-bottom: 1px solid var(--line); }
+.settings .plugin-row .toggle { border: 0; margin: 0; padding: 8px 0 0; min-height: 36px; }
+.settings .plugin-row small { margin: 0; padding-right: 48px; }
+.swatches { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 8px; padding: 4px; }
+.swatch { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; cursor: pointer; }
+.swatch.on { outline: 2px solid var(--text); outline-offset: 2px; }
+@media (width <= 40em) {
+  .modal-settings { height: 100%; }
+  .settings { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .set-nav { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; padding: 8px 12px; }
+  .set-tab { flex: none; min-height: 40px; }
+  .set-nav .version { display: none; }
+  .set-pane { padding: 16px; }
+}
