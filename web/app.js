@@ -548,12 +548,13 @@
   function applyDock() { topActions.classList.toggle('docked', !!state.settings.actionsDock); }
   function refreshTopActions() {
     applyDock();
-    topActions.replaceChildren(
+    topActions.replaceChildren(...[
       ...extraActions.map(a => iconButton({ icon: a.icon || 'grid', title: a.title, onClick: a.onClick })),
       iconButton({ icon: state.editing ? 'check' : 'edit', title: state.editing ? 'Terminer l’édition' : 'Modifier les applis', active: state.editing, onClick: () => { state.editing = !state.editing; render(); } }),
       state.editing && iconButton({ icon: state.settings.actionsDock ? 'undock' : 'dock', title: state.settings.actionsDock ? 'Remettre les boutons dans l’en-tête' : 'Déplacer les boutons en bas à droite', onClick: () => { state.settings.actionsDock = !state.settings.actionsDock; save(); applyDock(); refreshTopActions(); } }),
       iconButton({ icon: 'folder', title: 'Catégories', onClick: openCategories }),
-      iconButton({ icon: 'gear', title: 'Réglages', onClick: openSettings }));
+      iconButton({ icon: 'gear', title: 'Réglages', onClick: openSettings }),
+    ].filter(Boolean));
   }
 
   /* ---------- recherche ---------- */
