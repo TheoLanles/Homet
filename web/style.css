@@ -83,6 +83,10 @@ button, input, select { font: inherit; color: inherit; }
 .top-start #brand { flex: none; }
 .top-widgets { display: flex; align-items: center; gap: 8px; }
 #widgets-r { justify-content: flex-end; }
+/* cases du centre : à la place de la recherche, donc seulement quand elle est masquée */
+#widgets-c { grid-column: 2; justify-self: center; display: none; }
+.no-search #widgets-c { display: flex; }
+.no-search .top { grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); }
 .slot { display: grid; flex: none; width: 200px; }
 .slot:empty { display: none; }
 .top-widget {
