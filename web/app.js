@@ -480,16 +480,7 @@
     redrawBg();
 
     // Plugins
-    const plugBox = el('div', {});
-    if (!registry.length) plugBox.append(el('p', { class: 'sub', style: { color: 'var(--muted)' } }, 'Aucun plugin dans le dossier plugins/.'));
-    for (const p of registry) {
-      plugBox.append(el('div', { class: 'plugin-row' },
-        toggle({ label: p.name || p.id, checked: !s.disabledPlugins.includes(p.id), onChange: on => {
-          s.disabledPlugins = on ? s.disabledPlugins.filter(x => x !== p.id) : [...s.disabledPlugins, p.id];
-          save(); toast('Rechargement…'); setTimeout(() => location.reload(), 500);
-        } }).root,
-        p.description && el('small', {}, p.description + (p.version ? ' · v' + p.version : ''))));
-    }
+    const plugBox = pluginList();
     const pluginExtra = pluginSettings.map(ps => { const box = el('div', {}); try { ps.render(box); } catch (e) { box.textContent = 'Erreur plugin : ' + e.message; } return { title: ps.title, box }; });
 
     // Données
@@ -629,6 +620,55 @@
   mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
 
+  /* ---------- liste des plugins : activer, supprimer, restaurer ---------- */
+  // écrit la configuration tout de suite (la sauvegarde habituelle est différée) puis recharge la page
+  async function saveAndReload() {
+    clearTimeout(saveTimer);
+    const r = await fetch('/api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: state.settings, categories: state.categories, apps: state.apps }) });
+    if (r.ok) location.reload(); else toast('Sauvegarde impossible', 'error');
+  }
+  function pluginList() {
+    const s = state.settings, box = el('div', {});
+    const removed = s.removedPlugins || [];
+    fetch('/api/plugins/installed').then(r => r.json()).catch(() => ({ files: [] })).then(({ files }) => {
+      async function remove(name, file, id) {
+        const installed = files.includes(file);
+        const message = installed ? 'Supprimer « ' + name + ' » ? Le fichier ' + file + ' sera effacé du serveur.'
+          : 'Supprimer « ' + name + ' » ? Il est livré avec Homet : tu pourras le restaurer ici.';
+        if (!await confirm(message, { okLabel: 'Supprimer', danger: true })) return;
+        if (installed) {
+          const r = await fetch('/api/plugins/installed/' + encodeURIComponent(file), { method: 'DELETE' });
+          if (!r.ok) return toast('Suppression impossible : ' + (await r.text()).trim(), 'error');
+        } else s.removedPlugins = [...removed, file];
+        for (const key of Object.keys(s.widgetSlots || {})) if (id && (key === id || key.startsWith(id + ':') || key.startsWith(id + '#'))) delete s.widgetSlots[key];
+        saveAndReload();
+      }
+      const row = (name, file, id, ...content) => el('div', { class: 'plugin-row' },
+        el('div', { class: 'plugin-main' }, ...content),
+        iconButton({ icon: 'trash', title: 'Supprimer ' + name, onClick: () => remove(name, file, id) }));
+
+      for (const p of registry) {
+        box.append(row(p.name || p.id, p.file, p.id,
+          toggle({ label: p.name || p.id, checked: !s.disabledPlugins.includes(p.id), onChange: on => {
+            s.disabledPlugins = on ? s.disabledPlugins.filter(x => x !== p.id) : [...s.disabledPlugins, p.id];
+            saveAndReload();
+          } }).root,
+          p.description ? el('small', {}, p.description + (p.version ? ' · v' + p.version : '')) : ''));
+      }
+      // fichiers installés qui ne se sont pas enregistrés (erreur dans le code) : on doit pouvoir les retirer
+      for (const f of files.filter(f => !registry.some(p => p.file === f))) {
+        box.append(row(f, f, '', el('div', { class: 'toggle-label' }, f), el('small', {}, 'Ne se charge pas')));
+      }
+      if (!registry.length && !files.length) box.append(el('p', { class: 'set-note' }, 'Aucun plugin'));
+      if (removed.length) {
+        box.append(el('h4', {}, 'Supprimés'), ...removed.map(file => el('div', { class: 'cat-row' },
+          el('span', { style: { flex: '1' } }, file),
+          button({ label: 'Restaurer', onClick: () => { s.removedPlugins = removed.filter(x => x !== file); saveAndReload(); } }))));
+      }
+    });
+    return box;
+  }
+
   /* ---------- installation de plugins (glisser-déposer) ---------- */
   function pluginInstaller() {
     const box = el('div', {});
@@ -643,7 +683,7 @@
         location.reload();
       } catch (e) { toast('Installation impossible : ' + e.message, 'error'); }
     };
-    fetch('/api/plugins/installed').then(r => r.json()).then(({ enabled, files }) => {
+    fetch('/api/plugins/installed').then(r => r.json()).then(({ enabled }) => {
       if (!enabled) return box.append(el('p', { class: 'sub' }, 'L’installation de plugins est désactivée sur ce serveur.'));
       const input = el('input', { type: 'file', accept: '.js', hidden: true });
       input.addEventListener('change', () => { send(input.files[0]); input.value = ''; });
@@ -654,14 +694,7 @@
       // un fichier lâché à côté de la zone ne doit pas remplacer la page
       const overlay = box.closest('.overlay');
       if (overlay) ['dragover', 'drop'].forEach(t => overlay.addEventListener(t, e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }));
-      const rows = files.map(name => el('div', { class: 'cat-row' },
-        el('span', { style: { flex: '1', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis' } }, name),
-        iconButton({ icon: 'trash', title: 'Désinstaller ' + name, onClick: async () => {
-          if (!await confirm('Désinstaller « ' + name + ' » ?', { okLabel: 'Désinstaller', danger: true })) return;
-          const r = await fetch('/api/plugins/installed/' + encodeURIComponent(name), { method: 'DELETE' });
-          if (r.ok) location.reload(); else toast('Suppression impossible', 'error');
-        } })));
-      box.append(zone, input, rows.length ? el('div', { class: 'cat-list' }, rows) : '');
+      box.append(zone, input);
     }).catch(() => {});
     return box;
   }
@@ -695,6 +728,7 @@
   /** Homet.plugin({ id, name, description, version, setup(ctx) }) */
   H.plugin = def => {
     if (!def || !def.id || typeof def.setup !== 'function') return console.warn('[homet] plugin invalide', def);
+    def.file ||= H.fileOf(document.currentScript);
     registry.push(def);
   };
 

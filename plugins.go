@@ -57,6 +57,9 @@ func (s *Server) pluginPath(name string) (string, bool) {
 
 func (s *Server) listPlugins() []string {
 	seen := map[string]bool{}
+	for _, name := range s.store.Get().Settings.RemovedPlugins {
+		seen[name] = true // retiré depuis les réglages : ni listé ni chargé
+	}
 	list := []string{}
 	for _, name := range append(jsFiles(s.pluginsDir), jsFiles(s.installedDir())...) {
 		if !seen[name] {

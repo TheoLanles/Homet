@@ -91,6 +91,7 @@ type Settings struct {
 	StrictTLS        bool                       `json:"strictTls"`       // vérifier les certificats (off par défaut : homelab = auto-signés)
 	StatusInterval   int                        `json:"statusInterval"`  // secondes ; 0 = 30
 	DisabledPlugins  []string                   `json:"disabledPlugins"`
+	RemovedPlugins   []string                   `json:"removedPlugins"` // fichiers de plugins retirés (restaurables)
 	PluginData       map[string]json.RawMessage `json:"pluginData"`
 }
 
@@ -114,6 +115,7 @@ func defaultConfig() Config {
 			ShowLatency:     true,
 			ShowDescription: true,
 			DisabledPlugins: []string{},
+			RemovedPlugins:  []string{},
 			PluginData:      map[string]json.RawMessage{},
 		},
 		Categories: []string{"Exemple"},
@@ -155,6 +157,9 @@ func (s *Store) normalize(c *Config) {
 	case "dark", "light", "auto":
 	default:
 		c.Settings.Theme = "dark"
+	}
+	if c.Settings.RemovedPlugins == nil {
+		c.Settings.RemovedPlugins = []string{}
 	}
 	if c.Settings.DisabledPlugins == nil {
 		c.Settings.DisabledPlugins = []string{}

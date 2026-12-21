@@ -415,3 +415,7 @@ main { max-width: 1440px; margin: 0 auto; padding: 8px max(32px, env(safe-area-i
 .modal-editor .field { margin-bottom: 12px; }
 .modal-editor .toggle { margin-bottom: 12px; }
 @media (width <= 52em) { .set-cols { grid-template-columns: minmax(0, 1fr); } }
+
+.settings .plugin-row { display: flex; align-items: center; gap: 12px; }
+.plugin-main { flex: 1; min-width: 0; }
+.settings .plugin-main small { display: block; padding-right: 48px; }

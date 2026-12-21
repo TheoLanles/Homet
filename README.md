@@ -74,6 +74,8 @@ Le numéro de version est dans le fichier [`VERSION`](VERSION) ; la date de buil
 
 ## Installer un plugin
 
+Homet n'est livré qu'avec l'horloge (`plugins/clock.js`). Chaque plugin a une corbeille dans Réglages > Plugins : un plugin installé est effacé, un plugin livré est retiré et peut être restauré au même endroit.
+
 Réglages > Plugins : dépose un fichier `.js` dans la zone (512 Ko au plus). Il est enregistré dans `data/plugins/`, donc conservé lors des déploiements, et peut être désinstallé au même endroit. Les plugins livrés avec Homet ne peuvent pas être remplacés par ce moyen.
 
 **Un plugin s'exécute dans le navigateur de tous les visiteurs.** Comme Homet n'a pas d'authentification, toute personne du réseau peut en installer. Pour l'interdire, lance Homet avec `-no-plugin-upload` (ou `HOMET_NO_PLUGIN_UPLOAD=1`).
@@ -112,7 +114,7 @@ Les fichiers dont le nom commence par `_` sont ignorés. Chaque plugin se désac
 
 ## Grafana
 
-Le plugin `plugins/grafana.js` affiche des valeurs et des courbes tirées de Grafana, via une source InfluxDB (Telegraf, InfluxQL ou Flux) ou Prometheus. Le serveur Go ([`grafana.go`](grafana.go)) fait les appels : le jeton reste côté serveur (`data/grafana.json`) et n'est jamais envoyé au navigateur.
+Le plugin `grafana.js` (à la racine du dépôt, à installer depuis Réglages > Plugins) affiche des valeurs et des courbes tirées de Grafana, via une source InfluxDB (Telegraf, InfluxQL ou Flux) ou Prometheus. Le serveur Go ([`grafana.go`](grafana.go)) fait les appels : le jeton reste côté serveur (`data/grafana.json`) et n'est jamais envoyé au navigateur.
 
 1. Dans Grafana, crée un compte de service (rôle **Viewer**) et un jeton.
 2. Dans Homet : Réglages > Grafana, renseigne l'adresse et le jeton, puis « Enregistrer et tester ».

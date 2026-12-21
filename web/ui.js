@@ -272,6 +272,8 @@
   window.Homet = window.Homet || {};
   // Les plugins sont chargés avant app.js : on garde leurs déclarations en attente.
   window.Homet._pending = [];
-  window.Homet.plugin = def => window.Homet._pending.push(def);
+  // nom du fichier dont vient le plugin (sert à le supprimer depuis les réglages)
+  window.Homet.fileOf = script => script?.src ? decodeURIComponent(new URL(script.src).pathname.split('/').pop()) : '';
+  window.Homet.plugin = def => window.Homet._pending.push(Object.assign(def, { file: window.Homet.fileOf(document.currentScript) }));
   window.Homet.ui = { el, icon, button, iconButton, field, select, range, toggle, colorField, card, modal, confirm, toast };
 })();
