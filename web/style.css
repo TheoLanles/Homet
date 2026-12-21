@@ -459,3 +459,5 @@ main { max-width: 1440px; margin: 0 auto; padding: 8px max(32px, env(safe-area-i
 @media (hover: none) { .cmd-keys { display: none; } }
 
 .modal .toggle-label small { display: block; font-size: 12px; line-height: 16px; color: var(--text-3); }
+/* repère « privée », en mode édition : en bas à droite, sous les boutons */
+.tile .priv { position: absolute; right: 13px; bottom: 8px; display: flex; color: var(--text-3); }

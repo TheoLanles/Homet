@@ -246,6 +246,7 @@
           el('span', { class: 'nm' }, app.name),
           s.showLatency && app.check !== 'off' && el('span', { class: 'lat', dataset: { lat: app.id } })),
         s.showDescription && app.description && el('span', { class: 'desc' }, app.description)),
+      state.editing && app.private && el('span', { class: 'priv', role: 'img', 'aria-label': 'Privée' }, icon('lock', 14)),
       el('span', { class: 'tools' },
         iconButton({ icon: 'edit', title: 'Modifier', onClick: e => { e.preventDefault(); e.stopPropagation(); editApp(app); } }),
         iconButton({ icon: 'trash', title: 'Supprimer', onClick: async e => {
