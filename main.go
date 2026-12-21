@@ -407,6 +407,12 @@ func (s *Server) handleIndex(index []byte) http.HandlerFunc {
 		}
 		page := strings.Replace(string(index), "<!--HOMET_CONFIG-->", "<script>window.__HOMET__="+string(cfg)+";window.__HOMET_LQIP__=\""+s.lqip(conf.Settings.Background.Image)+"\";window.__HOMET_VERSION__="+versionInfo()+";window.__HOMET_AUTH__="+s.authInfo(r)+"</script>", 1)
 		page = strings.Replace(page, "<!--HOMET_PLUGINS-->", tags.String(), 1)
+		// adresse différente à chaque build : un cache (ex. « Cache Assets » de Nginx Proxy Manager) ne peut
+		// pas resservir l'ancienne interface
+		stamp := url.QueryEscape(strings.TrimSpace(versionFile) + "-" + buildDate)
+		for _, f := range []string{"style.css", "ui.js", "app.js", "kiosk.js"} {
+			page = strings.Replace(page, "\"/"+f+"\"", "\"/"+f+"?v="+stamp+"\"", 1)
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		io.WriteString(w, page)
