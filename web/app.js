@@ -706,13 +706,23 @@
     ];
   }
 
+  // presse-papiers : l'API moderne n'existe qu'en HTTPS ou sur localhost, sinon copie par sélection
+  async function copy(node) {
+    try { await navigator.clipboard.writeText(node.textContent); }
+    catch {
+      getSelection().selectAllChildren(node);
+      if (!document.execCommand('copy')) return toast('Copie impossible : sélectionne le texte', 'error');
+      getSelection().removeAllRanges();
+    }
+    toast('Copié', 'ok');
+  }
   function oidcPane() {
     const box = el('div', {});
     if (!auth.enabled) return el('p', { class: 'set-note' }, 'Définis d’abord un mot de passe dans Sécurité : il reste le secours si Authentik ne répond pas');
     fetch('/api/oidc').then(r => r.ok ? r.json() : null).then(data => {
       if (!data) return;
       const c = data.config, on = !!c.issuer;
-      const callback = el('code', { style: { display: 'block', font: '12px/16px var(--mono)', wordBreak: 'break-all', userSelect: 'all', marginBottom: '16px' } });
+      const callback = el('code', { style: { display: 'block', font: '12px/16px var(--mono)', wordBreak: 'break-all', userSelect: 'all', marginBottom: '8px' } });
       const url = field({ label: 'Adresse de Homet', value: c.url || location.origin, onInput: () => show() });
       const show = () => { callback.textContent = url.input.value.trim().replace(/\/+$/, '') + '/api/oidc/callback'; };
       const issuer = field({ label: 'Émetteur (URL du fournisseur)', value: c.issuer || '', placeholder: 'https://auth.exemple.org/application/o/homet/' });
@@ -730,6 +740,7 @@
         el('div', {}, issuer.root, id.root, secret.root, users.root),
         el('div', {}, url.root,
           el('p', { class: 'set-note', style: { marginBottom: '4px' } }, 'URI de redirection à copier dans Authentik'), callback,
+          el('div', { class: 'set-actions', style: { marginBottom: '16px' } }, button({ label: 'Copier', onClick: () => copy(callback) })),
           toggle({ label: 'Connexion automatique si ta session Authentik est ouverte', checked: autoLogin, onChange: v => { autoLogin = v; } }).root,
           el('div', { class: 'set-actions', style: { marginTop: '16px' } },
             button({ label: on ? 'Enregistrer' : 'Activer', variant: 'primary', onClick: () => put({ url: url.input.value, issuer: issuer.input.value, clientId: id.input.value, clientSecret: secret.input.value, users: users.input.value, auto: autoLogin }) }),
