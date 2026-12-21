@@ -446,3 +446,5 @@ main { max-width: 1440px; margin: 0 auto; padding: 8px max(32px, env(safe-area-i
 /* bienvenue après connexion : par-dessus le nom, sans déplacer l'en-tête */
 #brand { position: relative; }
 .brand-welcome { position: absolute; left: 28px; top: 0; white-space: nowrap; pointer-events: none; opacity: 0; }
+
+.modal-settings .modal-foot .btn-lock { margin-right: auto; }

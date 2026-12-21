@@ -591,7 +591,10 @@
     body.className = 'settings';
     body.append(el('nav', { class: 'set-nav', 'aria-label': 'Sections' }, ...tabs, versionLine()), el('div', { class: 'set-views' }, ...views));
     show(panes.some(p => p.id === settingsPane) ? settingsPane : 'general');
-    const m = modal({ title: 'Réglages', body, wide: true, actions: [button({ label: 'Terminé', variant: 'primary', onClick: () => m.close() })] });
+    // en bas à gauche, visible depuis toutes les sections
+    const lock = auth.enabled && button({ icon: 'lock', label: 'Verrouiller', onClick: async () => { await post('/api/auth/logout'); location.reload(); } });
+    if (lock) lock.classList.add('btn-lock');
+    const m = modal({ title: 'Réglages', body, wide: true, actions: [lock, button({ label: 'Terminé', variant: 'primary', onClick: () => m.close() })].filter(Boolean) });
     m.root.classList.add('modal-settings');
   }
 
@@ -705,8 +708,7 @@
       auth.enabled ? current.root : '', next.root, again.root,
       el('div', { class: 'set-actions' },
         button({ label: auth.enabled ? 'Changer le mot de passe' : 'Protéger par mot de passe', variant: 'primary', onClick: apply }),
-        auth.enabled ? button({ label: 'Retirer', variant: 'danger', onClick: remove }) : '',
-        auth.enabled ? button({ label: 'Verrouiller', onClick: async () => { await post('/api/auth/logout'); location.reload(); } }) : ''),
+        auth.enabled ? button({ label: 'Retirer', variant: 'danger', onClick: remove }) : ''),
     ];
   }
 
