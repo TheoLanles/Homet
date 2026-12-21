@@ -271,7 +271,7 @@ main { max-width: 1440px; margin: 0 auto; padding: 8px 32px 64px; }
 @media (max-width: 640px) {
   /* petit écran : marque, recherche, puis les widgets qui se répartissent sur la largeur ; boutons en barre fixe en bas */
   .top { display: flex; flex-wrap: wrap; align-items: center; padding: 16px 16px 0; gap: 12px; min-height: 0; }
-  .top-start, .top-end, .top-widgets { display: contents; }
+  .top-start, .top-end, .top-widgets, #widgets-c, .no-search #widgets-c { display: contents; }
   .top-start #brand { order: -2; flex: 1 1 100%; }
   .search { order: -1; flex: 1 1 100%; }
   .slot { flex: 1 1 190px; width: auto; min-width: 0; }
