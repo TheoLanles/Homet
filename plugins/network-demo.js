@@ -6,7 +6,7 @@ Homet.plugin({
   description: 'Graphique de débit montant et descendant, données simulées',
   version: '1.0',
   setup(ctx) {
-    const N = 60, W = 144, H = 40;
+    const N = 60, W = 96, H = 40;
     const down = Array(N).fill(40), up = Array(N).fill(10);
     const svgNS = 'http://www.w3.org/2000/svg';
     const S = (tag, attrs = {}) => { const n = document.createElementNS(svgNS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
