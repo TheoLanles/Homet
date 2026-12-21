@@ -48,7 +48,7 @@
     saveTimer = setTimeout(async () => {
       try {
         const r = await fetch('/api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: state.settings, categories: state.categories, apps: state.apps }) });
-        if (r.status === 401) { auth.enabled = true; auth.authed = false; refreshTopActions(); return openLogin(); }
+        if (r.status === 401) { auth.enabled = true; auth.authed = false; refreshTopActions(); return signIn(); }
         if (!r.ok) throw new Error((await r.json()).error || r.statusText);
       } catch (e) { toast('Sauvegarde impossible : ' + e.message, 'error'); }
     }, 250);
@@ -461,7 +461,7 @@
 
   let settingsPane = 'general';   // dernière section ouverte
   function openSettings() {
-    if (locked()) return openLogin();
+    if (locked()) return signIn();
     const s = state.settings, b = s.background;
     const live = () => { applySettings(); save(); };
     const body = el('div', {});
@@ -614,7 +614,7 @@
     if (locked()) {
       topActions.replaceChildren(
         ...extraActions.map(a => iconButton({ icon: a.icon || 'grid', title: a.title, onClick: a.onClick })),
-        iconButton({ icon: 'lock', title: 'Se connecter pour modifier', onClick: openLogin }));
+        iconButton({ icon: 'lock', title: 'Se connecter pour modifier', onClick: signIn }));
       return;
     }
     topActions.replaceChildren(...[
@@ -661,6 +661,11 @@
     if (!r.ok) throw new Error((await r.text()).trim() || 'HTTP ' + r.status);
     return r.json();
   }
+  // OpenID configuré : on y va directement ; le mot de passe de secours reste sur l'adresse /login
+  function signIn() {
+    if (auth.oidc) location.href = '/api/oidc/login';
+    else openLogin();
+  }
   function openLogin() {
     if (document.querySelector('.modal-login')) return;
     const pwd = field({ label: 'Mot de passe', type: 'password', attrs: { autocomplete: 'current-password' } });
@@ -669,8 +674,7 @@
       catch (e) { toast(e.message, 'error'); pwd.input.select(); }
     };
     pwd.input.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
-    const sso = auth.oidc ? [button({ label: 'Se connecter avec Authentik', onClick: () => { location.href = '/api/oidc/login'; } }), el('p', { class: 'set-note', style: { margin: '16px 0 8px' } }, 'Ou avec le mot de passe de secours')] : [];
-    const m = modal({ title: 'Modifier Homet', body: [...sso, pwd.root], actions: [
+    const m = modal({ title: 'Modifier Homet', body: pwd.root, actions: [
       button({ label: 'Annuler', variant: 'ghost', onClick: () => m.close() }),
       button({ label: 'Se connecter', variant: 'primary', onClick: submit })] });
     m.root.classList.add('modal-login');
@@ -855,9 +859,14 @@
     return box;
   }
 
+  if (location.pathname === '/login') {
+    history.replaceState(null, '', '/' + location.search);
+    if (locked()) openLogin();
+  }
+
   // retour d'une connexion OpenID refusée : montrer la raison, puis nettoyer l'adresse
   const ssoError = new URLSearchParams(location.search).get('sso');
-  if (ssoError) { history.replaceState(null, '', location.pathname); toast('Connexion OpenID : ' + ssoError, 'error', 6000); }
+  if (ssoError) { history.replaceState(null, '', location.pathname); toast('Connexion OpenID : ' + ssoError + '. Secours : ajoute /login à l’adresse', 'error', 8000); }
 
   /* ---------- recherche ---------- */
   const search = $('search');

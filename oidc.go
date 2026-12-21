@@ -176,8 +176,12 @@ func (s *Server) autoLogin(r *http.Request) bool {
 	if _, err := r.Cookie(oidcTriedCookie); err == nil {
 		return false
 	}
-	u, err := url.Parse(c.URL)
-	return err == nil && u.Host == r.Host // seulement sur l'adresse enregistrée chez le fournisseur
+	return r.URL.Path != "/login" && sameHost(c.URL, r) // seulement sur l'adresse enregistrée chez le fournisseur
+}
+
+func sameHost(raw string, r *http.Request) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Host == r.Host
 }
 
 func (s *Server) handleOIDCLogin(w http.ResponseWriter, r *http.Request) {

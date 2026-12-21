@@ -65,6 +65,8 @@ Le mot de passe n'est gardé que sous forme d'empreinte (`data/auth.json`). Oubl
 
 En plus du mot de passe, qui reste le secours, Homet accepte une connexion OpenID Connect. Dans Authentik, crée un fournisseur **OAuth2/OpenID** (client confidentiel, consentement implicite) et une application, puis renseigne dans Réglages > OpenID l'émetteur (`https://…/application/o/<slug>/`), l'identifiant et le secret. Copie chez Authentik l'URI de redirection affichée.
 
+Une fois configuré, le cadenas envoie directement vers Authentik. Le mot de passe de secours se saisit sur `/login` (ex. `https://homet.exemple.org/login`).
+
 Avec « Connexion automatique », ouvrir Homet te connecte sans écran si ta session Authentik est déjà ouverte ; sinon la page reste en consultation. Sans liste de comptes autorisés, tout compte qu'Authentik laisse entrer dans l'application peut modifier Homet. L'émetteur doit être en HTTPS.
 
 ## Sauvegardes

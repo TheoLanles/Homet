@@ -763,7 +763,7 @@ func main() {
 	static := noCache(http.FileServer(http.FS(sub)))
 	serveIndex := srv.handleIndex(index)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
+		if r.URL.Path == "/" || r.URL.Path == "/index.html" || r.URL.Path == "/login" {
 			serveIndex(w, r)
 			return
 		}
@@ -787,7 +787,8 @@ func envOr(k, def string) string {
 // authInfo : état du mot de passe d'édition, injecté dans la page.
 func (s *Server) authInfo(r *http.Request) string {
 	_, on := s.authLoad()
-	_, sso := s.oidcLoad()
+	c, sso := s.oidcLoad()
+	sso = sso && sameHost(c.URL, r) // ailleurs, le retour d'Authentik n'aboutirait pas
 	b, _ := json.Marshal(map[string]bool{"enabled": on, "authed": s.authed(r), "oidc": sso})
 	return string(b)
 }

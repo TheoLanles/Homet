@@ -299,6 +299,9 @@ func TestOIDCLogin(t *testing.T) {
 		t.Error("pas de connexion automatique depuis une autre adresse")
 	}
 
+	if s.autoLogin(httptest.NewRequest("GET", "http://homet.lan/login", nil)) {
+		t.Error("/login doit rester la page du mot de passe de secours")
+	}
 	// login renvoie vers le fournisseur ; callback ouvre la session
 	flow := func(users string, tamper bool) bool {
 		c, _ := s.oidcLoad()
