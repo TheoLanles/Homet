@@ -76,11 +76,62 @@
     return { root, input };
   }
 
+  // Menu déroulant maison : bouton + liste flottante (hors de la modale, pour ne pas être coupée).
   function select({ label, value, options, onChange }) {
     const id = 'f' + ++uid;
-    const sel = el('select', { id }, options.map(o => el('option', { value: o.value, selected: o.value === value }, o.label)));
-    sel.addEventListener('change', () => onChange && onChange(sel.value));
-    return { root: el('div', { class: 'field' }, el('label', { for: id }, label), sel), select: sel };
+    const text = el('span', { class: 'dd-value' });
+    const btn = el('button', { id, type: 'button', class: 'dd', role: 'combobox', 'aria-haspopup': 'listbox', 'aria-expanded': 'false' }, text, icon('down', 16));
+    let current = options.some(o => o.value === value) ? value : options[0]?.value;
+    let pop = null, active = 0;
+    const show = () => { text.textContent = options.find(o => o.value === current)?.label ?? ''; };
+
+    function close() {
+      if (!pop) return;
+      pop.remove(); pop = null; btn.setAttribute('aria-expanded', 'false'); btn.removeAttribute('aria-activedescendant');
+      document.removeEventListener('pointerdown', outside, true);
+      window.removeEventListener('resize', close); window.removeEventListener('scroll', scrolled, true);
+    }
+    const outside = e => { if (!pop.contains(e.target) && !btn.contains(e.target)) close(); };
+    const scrolled = e => { if (e.target !== pop) close(); };
+    function highlight(i) {
+      active = (i + options.length) % options.length;
+      [...pop.children].forEach((c, n) => c.classList.toggle('active', n === active));
+      pop.children[active].scrollIntoView({ block: 'nearest' });
+      btn.setAttribute('aria-activedescendant', pop.children[active].id);
+    }
+    function pick(i) {
+      const next = options[i].value;
+      close(); btn.focus();
+      if (next !== current) { current = next; show(); onChange && onChange(next); }
+    }
+    function open() {
+      pop = el('div', { class: 'dd-pop', role: 'listbox' }, options.map((o, i) => {
+        const row = el('div', { id: id + '-' + i, class: 'dd-opt', role: 'option', 'aria-selected': String(o.value === current) }, el('span', {}, o.label), o.value === current && icon('check', 16));
+        row.addEventListener('pointermove', () => { if (active !== i) highlight(i); });
+        row.addEventListener('mousedown', e => e.preventDefault());   // le bouton garde le focus
+        row.addEventListener('click', () => pick(i));
+        return row;
+      }));
+      document.body.append(pop);
+      const r = btn.getBoundingClientRect(), h = pop.offsetHeight;
+      const above = r.bottom + 4 + h > innerHeight && r.top - 4 - h > 0;
+      Object.assign(pop.style, { left: r.left + 'px', width: r.width + 'px', top: (above ? r.top - 4 - h : r.bottom + 4) + 'px' });
+      btn.setAttribute('aria-expanded', 'true');
+      highlight(Math.max(0, options.findIndex(o => o.value === current)));
+      document.addEventListener('pointerdown', outside, true);
+      window.addEventListener('resize', close); window.addEventListener('scroll', scrolled, true);
+    }
+    btn.addEventListener('click', () => (pop ? close() : open()));
+    btn.addEventListener('blur', close);
+    btn.addEventListener('keydown', e => {
+      const moves = { ArrowDown: () => active + 1, ArrowUp: () => active - 1, Home: () => 0, End: () => options.length - 1 };
+      if (moves[e.key]) { e.preventDefault(); if (!pop) return open(); highlight(moves[e.key]()); }
+      else if (pop && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(active); }
+      else if (pop && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (e.key === 'Tab') close();
+    });
+    show();
+    return { root: el('div', { class: 'field' }, el('label', { for: id }, label), btn), select: btn };
   }
 
   function range({ label, value, min = 0, max = 100, step = 1, unit = '', onInput }) {
@@ -236,7 +287,7 @@
     const onKey = e => {
       // seule la modale du dessus réagit, et pas quand un sélecteur de couleur est ouvert
       const top = [...document.querySelectorAll('.overlay')].pop();
-      if (e.key === 'Escape' && top === overlay && !document.querySelector('.cp-pop')) { e.stopPropagation(); close(); }
+      if (e.key === 'Escape' && top === overlay && !document.querySelector('.cp-pop, .dd-pop')) { e.stopPropagation(); close(); }
     };
     const dialog = el('div', { class: 'modal' + (wide ? ' modal-wide' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
       el('header', { class: 'modal-head' }, el('h2', {}, title), iconButton({ icon: 'x', title: 'Fermer', onClick: close })),
