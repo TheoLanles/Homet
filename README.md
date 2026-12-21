@@ -29,6 +29,14 @@ Ouvre `http://serveur:8787/?kiosk` (ou `?kiosk=1.25` pour agrandir, de 0.75 à 2
 
 L'anti-veille du navigateur ne fonctionne qu'en HTTPS : en HTTP, désactive la mise en veille sur l'appareil.
 
+## Télécharger
+
+Les archives pour Linux et Windows (amd64, arm64) sont dans les [releases](https://github.com/TheoLanles/Homet/releases). GitHub Actions teste chaque push et publie une release à chaque tag `v*` (identique au fichier `VERSION`).
+
+```bash
+go test ./...
+```
+
 ## Lancer
 
 ```powershell
