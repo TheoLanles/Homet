@@ -202,6 +202,10 @@ func (s *Server) handleGrafanaQuery(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "minutes hors limites", 400)
 		return
 	}
+	if !s.authed(r) && !s.knownQuery(expr) {
+		http.Error(w, "mot de passe requis pour une requête qui n'appartient à aucun widget", http.StatusUnauthorized)
+		return
+	}
 	key := q.Encode()
 	grafana.mu.Lock()
 	if c, ok := grafana.cache[key]; ok && time.Since(c.at) < 5*time.Second {

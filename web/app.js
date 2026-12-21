@@ -39,11 +39,16 @@
 
   /* ---------- persistance ---------- */
   let saveTimer;
+  // mot de passe d'édition : quand il est actif et qu'on n'est pas connecté, Homet est en consultation seule
+  const auth = window.__HOMET_AUTH__ || { enabled: false, authed: true };
+  const locked = () => auth.enabled && !auth.authed;
   function save() {
+    if (locked()) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(async () => {
       try {
         const r = await fetch('/api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: state.settings, categories: state.categories, apps: state.apps }) });
+        if (r.status === 401) { auth.enabled = true; auth.authed = false; refreshTopActions(); return openLogin(); }
         if (!r.ok) throw new Error((await r.json()).error || r.statusText);
       } catch (e) { toast('Sauvegarde impossible : ' + e.message, 'error'); }
     }, 250);
@@ -439,6 +444,7 @@
 
   let settingsPane = 'general';   // dernière section ouverte
   function openSettings() {
+    if (locked()) return openLogin();
     const s = state.settings, b = s.background;
     const live = () => { applySettings(); save(); };
     const body = el('div', {});
@@ -539,9 +545,14 @@
       ] },
       { id: 'plugins', title: 'Plugins', content: [plugBox, el('h4', {}, 'Installer'), pluginInstaller()] },
       ...pluginExtra.map(p => ({ id: 'plugin:' + p.title, title: p.title, content: [p.box] })),
+      { id: 'security', title: 'Sécurité', content: securityPane() },
       { id: 'data', title: 'Données', content: [
-        el('p', { class: 'set-note' }, 'Applis, catégories et réglages dans un fichier JSON. Importer remplace la configuration actuelle'),
-        el('div', { class: 'set-actions' }, button({ label: 'Exporter', onClick: exp }), button({ label: 'Importer', onClick: () => imp.click() }), imp),
+        el('div', { class: 'set-cols' },
+          el('div', {},
+            el('h4', {}, 'Fichier'),
+            el('p', { class: 'set-note' }, 'Applis, catégories et réglages dans un fichier JSON. Importer remplace la configuration actuelle'),
+            el('div', { class: 'set-actions' }, button({ label: 'Exporter', onClick: exp }), button({ label: 'Importer', onClick: () => imp.click() }), imp)),
+          el('div', {}, el('h4', {}, 'Sauvegardes automatiques'), backupList())),
       ] },
     ];
 
@@ -582,6 +593,12 @@
   function applyDock() { topActions.classList.toggle('docked', !!state.settings.actionsDock); }
   function refreshTopActions() {
     applyDock();
+    if (locked()) {
+      topActions.replaceChildren(
+        ...extraActions.map(a => iconButton({ icon: a.icon || 'grid', title: a.title, onClick: a.onClick })),
+        iconButton({ icon: 'lock', title: 'Se connecter pour modifier', onClick: openLogin }));
+      return;
+    }
     topActions.replaceChildren(...[
       ...extraActions.map(a => iconButton({ icon: a.icon || 'grid', title: a.title, onClick: a.onClick })),
       iconButton({ icon: state.editing ? 'check' : 'edit', title: state.editing ? 'Terminer l’édition' : 'Modifier les applis', active: state.editing, onClick: () => { state.editing = !state.editing; render(); } }),
@@ -619,6 +636,74 @@
   slotEls.forEach(sl => mo.observe(sl, { childList: true }));
   mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+
+  /* ---------- connexion, mot de passe, sauvegardes ---------- */
+  async function post(url, data) {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data || {}) });
+    if (!r.ok) throw new Error((await r.text()).trim() || 'HTTP ' + r.status);
+    return r.json();
+  }
+  function openLogin() {
+    if (document.querySelector('.modal-login')) return;
+    const pwd = field({ label: 'Mot de passe', type: 'password', attrs: { autocomplete: 'current-password' } });
+    const submit = async () => {
+      try { await post('/api/auth/login', { password: pwd.input.value }); location.reload(); }
+      catch (e) { toast(e.message, 'error'); pwd.input.select(); }
+    };
+    pwd.input.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
+    const m = modal({ title: 'Modifier Homet', body: pwd.root, actions: [
+      button({ label: 'Annuler', variant: 'ghost', onClick: () => m.close() }),
+      button({ label: 'Se connecter', variant: 'primary', onClick: submit })] });
+    m.root.classList.add('modal-login');
+    pwd.input.focus();
+  }
+
+  function securityPane() {
+    const secret = (label, auto) => field({ label, type: 'password', attrs: { autocomplete: auto } });
+    const current = secret('Mot de passe actuel', 'current-password');
+    const next = secret(auth.enabled ? 'Nouveau mot de passe' : 'Mot de passe', 'new-password');
+    const again = secret('Confirmer', 'new-password');
+    const apply = async () => {
+      if (next.input.value.length < 6) return toast('6 caractères au minimum', 'error');
+      if (next.input.value !== again.input.value) return toast('Les deux saisies diffèrent', 'error');
+      try { await post('/api/auth/password', { current: current.input.value, password: next.input.value }); location.reload(); }
+      catch (e) { toast(e.message, 'error'); }
+    };
+    const remove = async () => {
+      if (!current.input.value) return toast('Saisis le mot de passe actuel', 'error');
+      if (!await confirm('Retirer le mot de passe ? Tout le réseau pourra de nouveau modifier Homet.', { okLabel: 'Retirer', danger: true })) return;
+      try { await post('/api/auth/password', { current: current.input.value, password: '' }); location.reload(); }
+      catch (e) { toast(e.message, 'error'); }
+    };
+    return [
+      el('p', { class: 'set-note' }, auth.enabled
+        ? 'La consultation est libre, toute modification demande le mot de passe'
+        : 'Sans mot de passe, tout le réseau peut modifier Homet. Avec, la consultation reste libre'),
+      auth.enabled ? current.root : '', next.root, again.root,
+      el('div', { class: 'set-actions' },
+        button({ label: auth.enabled ? 'Changer le mot de passe' : 'Protéger par mot de passe', variant: 'primary', onClick: apply }),
+        auth.enabled ? button({ label: 'Retirer', variant: 'danger', onClick: remove }) : '',
+        auth.enabled ? button({ label: 'Se déconnecter', onClick: async () => { await post('/api/auth/logout'); location.reload(); } }) : ''),
+    ];
+  }
+
+  function backupList() {
+    const box = el('div', {});
+    const when = n => { const [, y, mo, d, h, mi] = n.match(/(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)/); return d + '/' + mo + '/' + y + ' ' + h + ':' + mi; };
+    fetch('/api/backups').then(r => r.ok ? r.json() : []).then(list => {
+      if (!list.length) return box.append(el('p', { class: 'set-note' }, 'Aucune sauvegarde pour le moment. La première sera faite à la prochaine modification'));
+      box.append(el('div', { class: 'cat-list' }, list.slice(0, 8).map(b => el('div', { class: 'cat-row' },
+        el('span', { style: { flex: '1', fontVariantNumeric: 'tabular-nums' } }, when(b.name)),
+        el('span', { class: 'cat-count', style: { minWidth: '64px' } }, b.apps + (b.apps > 1 ? ' applis' : ' appli')),
+        button({ label: 'Restaurer', onClick: async () => {
+          if (!await confirm('Restaurer la configuration du ' + when(b.name) + ' (' + b.apps + ' applis) ? L’état actuel est sauvegardé avant.', { okLabel: 'Restaurer' })) return;
+          clearTimeout(saveTimer);
+          try { await post('/api/backups/' + b.name + '/restore'); location.reload(); }
+          catch (e) { toast('Restauration impossible : ' + e.message, 'error'); }
+        } })))));
+    });
+    return box;
+  }
 
   /* ---------- liste des plugins : activer, supprimer, restaurer ---------- */
   // écrit la configuration tout de suite (la sauvegarde habituelle est différée) puis recharge la page

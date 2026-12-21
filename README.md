@@ -49,7 +49,13 @@ L'interface est embarquée dans le binaire (`web/`). Les plugins sont lus sur le
 
 ## Sécurité
 
-**Homet n'a pas d'authentification** : toute personne qui peut l'atteindre peut modifier le tableau de bord et téléverser des images. À réserver à un réseau de confiance, ou à placer derrière un reverse proxy avec mot de passe, un VPN (WireGuard, Tailscale) ou un tunnel SSH. Ne le redirige pas vers Internet tel quel.
+**Par défaut, Homet n'a pas d'authentification** : toute personne qui peut l'atteindre peut le modifier. Réglages > Sécurité permet de définir un **mot de passe d'édition** : la consultation reste libre, et toute modification (applis, réglages, plugins, Grafana, sauvegardes) demande de se connecter (session de 30 jours). Sans session, Grafana n'accepte que les requêtes des widgets enregistrés ou écrites dans un plugin.
+
+Le mot de passe n'est gardé que sous forme d'empreinte (`data/auth.json`). Oublié : supprime ce fichier. En HTTP, il circule en clair sur le réseau : n'expose pas Homet à Internet tel quel, utilise un reverse proxy HTTPS ou un VPN.
+
+## Sauvegardes
+
+Avant chaque modification de la configuration, l'ancienne est copiée dans `data/backups/` : toujours si une appli ou une catégorie disparaît, sinon au plus une fois toutes les 10 minutes. Les 50 dernières sont gardées et se restaurent depuis Réglages > Données. Les images téléversées, les plugins et le jeton Grafana n'en font pas partie.
 
 Les requêtes qui modifient quelque chose (configuration, téléversement, réglages Grafana) sont refusées si elles viennent d'un autre site web. Derrière un reverse proxy, garde l'en-tête `Host` d'origine. Cela ne remplace pas une authentification.
 
@@ -78,7 +84,7 @@ Homet n'est livré qu'avec l'horloge (`plugins/clock.js`). Chaque plugin a une c
 
 Réglages > Plugins : dépose un fichier `.js` dans la zone (512 Ko au plus). Il est enregistré dans `data/plugins/`, donc conservé lors des déploiements, et peut être désinstallé au même endroit. Les plugins livrés avec Homet ne peuvent pas être remplacés par ce moyen.
 
-**Un plugin s'exécute dans le navigateur de tous les visiteurs.** Comme Homet n'a pas d'authentification, toute personne du réseau peut en installer. Pour l'interdire, lance Homet avec `-no-plugin-upload` (ou `HOMET_NO_PLUGIN_UPLOAD=1`).
+**Un plugin s'exécute dans le navigateur de tous les visiteurs.** Sans mot de passe d'édition, toute personne du réseau peut en installer. Pour l'interdire, lance Homet avec `-no-plugin-upload` (ou `HOMET_NO_PLUGIN_UPLOAD=1`).
 
 ## Écrire un plugin
 

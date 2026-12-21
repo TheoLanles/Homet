@@ -201,6 +201,7 @@ func (s *Store) Set(c Config) error {
 	s.normalize(&c)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.backup(c, false)
 	old := s.cfg
 	s.cfg = c
 	if err := s.save(); err != nil {
@@ -398,7 +399,7 @@ func (s *Server) handleIndex(index []byte) http.HandlerFunc {
 			}
 			fmt.Fprintf(&tags, "<script src=\"/plugins/%s?v=%d\"></script>\n  ", url.PathEscape(name), v)
 		}
-		page := strings.Replace(string(index), "<!--HOMET_CONFIG-->", "<script>window.__HOMET__="+string(cfg)+";window.__HOMET_LQIP__=\""+s.lqip(conf.Settings.Background.Image)+"\";window.__HOMET_VERSION__="+versionInfo()+"</script>", 1)
+		page := strings.Replace(string(index), "<!--HOMET_CONFIG-->", "<script>window.__HOMET__="+string(cfg)+";window.__HOMET_LQIP__=\""+s.lqip(conf.Settings.Background.Image)+"\";window.__HOMET_VERSION__="+versionInfo()+";window.__HOMET_AUTH__="+s.authInfo(r)+"</script>", 1)
 		page = strings.Replace(page, "<!--HOMET_PLUGINS-->", tags.String(), 1)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -710,6 +711,12 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/config", srv.handleConfig)
 	mux.HandleFunc("/api/upload", srv.handleUpload)
+	mux.HandleFunc("GET /api/auth", srv.handleAuth)
+	mux.HandleFunc("POST /api/auth/login", srv.handleLogin)
+	mux.HandleFunc("POST /api/auth/logout", srv.handleLogout)
+	mux.HandleFunc("POST /api/auth/password", srv.handlePassword)
+	mux.HandleFunc("GET /api/backups", srv.handleBackups)
+	mux.HandleFunc("POST /api/backups/{name}/restore", srv.handleRestore)
 	mux.HandleFunc("/api/plugins", srv.handlePlugins)
 	mux.HandleFunc("/api/status", srv.handleStatus)
 	mux.HandleFunc("/api/grafana", srv.handleGrafanaConn)
@@ -746,7 +753,7 @@ func main() {
 	log.Printf("Homet écoute sur http://localhost:%s  (données: %s, plugins: %s)", *port, *dataDir, *pluginsDir)
 	// Refuse les écritures lancées par un autre site (Sec-Fetch-Site, sinon Origin comparé à Host).
 	// Les outils sans navigateur (curl, scripts) n'envoient aucun des deux et passent.
-	log.Fatal(http.ListenAndServe(addr, http.NewCrossOriginProtection().Handler(mux)))
+	log.Fatal(http.ListenAndServe(addr, http.NewCrossOriginProtection().Handler(srv.guard(mux))))
 }
 
 func envOr(k, def string) string {
@@ -754,4 +761,11 @@ func envOr(k, def string) string {
 		return v
 	}
 	return def
+}
+
+// authInfo : état du mot de passe d'édition, injecté dans la page.
+func (s *Server) authInfo(r *http.Request) string {
+	_, on := s.authLoad()
+	b, _ := json.Marshal(map[string]bool{"enabled": on, "authed": s.authed(r)})
+	return string(b)
 }
