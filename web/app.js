@@ -566,6 +566,25 @@
   const ro = new ResizeObserver(updateBottom); ro.observe(document.body); ro.observe(document.documentElement);
   updateBottom();
 
+  /* L'en-tête passe en deux lignes (recherche dessous) quand son contenu ne tient plus : on le mesure au lieu de
+     deviner une largeur d'appareil. Les colonnes de la grille ne rétrécissent pas sous leur contenu : un débordement
+     horizontal veut dire « ça ne tient pas ». */
+  const topBar = document.querySelector('.top');
+  function fitHeader() {
+    topBar.classList.remove('top-wrap');
+    if (topBar.scrollWidth > topBar.clientWidth + 1) topBar.classList.add('top-wrap');
+  }
+  new ResizeObserver(fitHeader).observe(topBar);
+  window.addEventListener('resize', fitHeader);
+  document.fonts && document.fonts.ready.then(fitHeader);
+  fitHeader();
+  // le contenu change quand un widget est posé ou déplacé, en mode édition, ou quand la recherche est masquée
+  const fitSoon = () => requestAnimationFrame(fitHeader);
+  const mo = new MutationObserver(fitSoon);
+  slotEls.forEach(sl => mo.observe(sl, { childList: true }));
+  mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+
   /* ---------- recherche ---------- */
   const search = $('search');
   search.addEventListener('input', () => { state.query = search.value; render(); });
