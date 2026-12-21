@@ -329,8 +329,8 @@
         add.addEventListener('drop', e => { e.preventDefault(); add.classList.remove('drop-before'); moveApp(dragId, null, value); });
         grid.append(add);
       }
-      // en recherche ou en édition, tout reste déplié
-      const head = q || state.editing
+      // en recherche, en édition ou avec un seul groupe, tout reste déplié
+      const head = q || state.editing || groups.length === 1   // une seule catégorie : rien à replier
         ? el('h2', { class: 'group-title' }, title, el('span', { class: 'count' }, apps.length))
         : groupTitle(title, apps.length, value, grid);
       host.append(el('section', { class: 'group' }, head, grid));
