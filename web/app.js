@@ -528,6 +528,7 @@
       el('h4', {}, 'Plugins'), plugBox, ...pluginExtra.flat(),
       el('h4', {}, 'Données'),
       el('div', { class: 'inline', style: { marginBottom: '14px' } }, button({ label: 'Exporter', onClick: exp }), button({ label: 'Importer', onClick: () => imp.click() }), imp));
+    body.append(el('h4', {}, 'Écran mural'), el('div', { class: 'field' }, el('small', {}, 'Lecture seule, plein écran au premier clic. Ajoute =1.25 à l’adresse pour agrandir.'), button({ label: 'Ouvrir en mode kiosque', onClick: () => { location.search = 'kiosk'; } })));
     const m = modal({ title: 'Réglages', body, wide: true, actions: [button({ label: 'Terminé', variant: 'primary', onClick: () => m.close() })] });
   }
 

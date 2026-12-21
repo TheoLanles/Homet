@@ -18,6 +18,7 @@
       d.style.setProperty('--accent', s.accent);
       d.style.setProperty('--accent-ink', l > 0.6 ? '#1a1305' : '#ffffff');
       d.classList.toggle('no-search', !!s.hideSearch);
+      d.classList.toggle('kiosk', new URLSearchParams(location.search).has('kiosk'));
       // Fond image : on commence l'image tout de suite et, en attendant son décodage, la page
       // montre déjà une miniature floue (ou à défaut la couleur moyenne mémorisée) : aucun flash.
       var bg = s.background;
@@ -60,5 +61,6 @@
   <script src="/ui.js"></script>
   <!--HOMET_PLUGINS-->
   <script src="/app.js"></script>
+  <script src="/kiosk.js"></script>
 </body>
 </html>

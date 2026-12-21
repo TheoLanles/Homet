@@ -23,6 +23,12 @@
 - **Tout se désactive** dans les réglages : pastille, latence, détails, icônes automatiques, barre de recherche, description, ouverture dans un nouvel onglet…
 - **Export / import** de la configuration en JSON.
 
+## Mode kiosque (écran mural)
+
+Ouvre `http://serveur:8787/?kiosk` (ou `?kiosk=1.25` pour agrandir, de 0.75 à 2). L'écran affiche le tableau sans recherche ni boutons, masque le curseur, passe en plein écran au premier clic et se recharge quand la configuration change. Le mode ne concerne que l'appareil qui l'ouvre ; il n'est pas une protection.
+
+L'anti-veille du navigateur ne fonctionne qu'en HTTPS : en HTTP, désactive la mise en veille sur l'appareil.
+
 ## Lancer
 
 ```powershell
