@@ -749,7 +749,9 @@ func main() {
 
 	addr := *host + ":" + *port
 	log.Printf("Homet écoute sur http://localhost:%s  (données: %s, plugins: %s)", *port, *dataDir, *pluginsDir)
-	log.Fatal(http.ListenAndServe(addr, mux))
+	// Refuse les écritures lancées par un autre site (Sec-Fetch-Site, sinon Origin comparé à Host).
+	// Les outils sans navigateur (curl, scripts) n'envoient aucun des deux et passent.
+	log.Fatal(http.ListenAndServe(addr, http.NewCrossOriginProtection().Handler(mux)))
 }
 
 func envOr(k, def string) string {

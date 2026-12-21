@@ -45,6 +45,8 @@ L'interface est embarquée dans le binaire (`web/`). Les plugins sont lus sur le
 
 **Homet n'a pas d'authentification** : toute personne qui peut l'atteindre peut modifier le tableau de bord et téléverser des images. À réserver à un réseau de confiance, ou à placer derrière un reverse proxy avec mot de passe, un VPN (WireGuard, Tailscale) ou un tunnel SSH. Ne le redirige pas vers Internet tel quel.
 
+Les requêtes qui modifient quelque chose (configuration, téléversement, réglages Grafana) sont refusées si elles viennent d'un autre site web. Derrière un reverse proxy, garde l'en-tête `Host` d'origine. Cela ne remplace pas une authentification.
+
 Les tests d'état ne contactent que les adresses enregistrées dans la configuration. Les certificats TLS auto-signés sont acceptés par défaut pour ces tests (option « Vérifier les certificats TLS » dans les réglages).
 
 ## Déployer sur un serveur Debian
