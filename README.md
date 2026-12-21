@@ -76,8 +76,8 @@ Homet.plugin({
   version: '1.0',
   setup(ctx) {
     ctx.addWidget({
-      title: 'Bonjour',
-      render(body) { body.append(ctx.ui.el('p', {}, 'Salut')); },
+      title: 'Bonjour',                      // infobulle
+      render(box) { box.textContent = 'Salut'; },
     });
   },
 });
@@ -86,7 +86,7 @@ Homet.plugin({
 | `ctx` | |
 |---|---|
 | `ctx.ui` | composants de Homet : `el`, `icon`, `button`, `iconButton`, `field`, `select`, `range`, `toggle`, `colorField`, `card`, `modal`, `confirm`, `toast` |
-| `ctx.addWidget({title, actions, render(body)})` | carte en haut de page |
+| `ctx.addWidget({title, className, render(box)})` | widget dans l'en-tête, à droite (un plugin ne peut pas en créer ailleurs) |
 | `ctx.addTopAction({icon, title, onClick})` | bouton dans l'en-tête |
 | `ctx.addSettings({title, render(box)})` | section dans les réglages |
 | `ctx.storage.get(clé, défaut)` / `.set(clé, valeur)` | données persistées côté serveur |

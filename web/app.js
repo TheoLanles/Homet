@@ -8,7 +8,7 @@
   const state = { settings: null, categories: [], apps: [], editing: false, query: '', status: {} };
   const listeners = {};
   const registry = [];          // plugins déclarés
-  const widgetHost = $('widgets');
+  const widgetHost = $('top-widgets');
   const topActions = $('top-actions');
   const pluginSettings = [];    // sections de réglages ajoutées par des plugins
 
@@ -577,11 +577,12 @@
         get: (k, fallback) => (k in data() ? data()[k] : fallback),
         set: (k, v) => { data()[k] = v; save(); },
       },
-      addWidget({ title, actions, render: draw, className }) {
-        const c = card({ title, actions, className });
-        widgetHost.append(c.root);
-        try { draw(c.body, c); } catch (e) { c.body.textContent = 'Erreur : ' + e.message; console.error(e); }
-        return c;
+      // Widget d'en-tête : un simple conteneur, à droite de l'en-tête. `title` devient l'infobulle.
+      addWidget({ title, render: draw, className = '' }) {
+        const root = el('div', { class: 'top-widget ' + className, title: title || null });
+        widgetHost.append(root);
+        try { draw(root); } catch (e) { root.textContent = 'Erreur'; console.error(e); }
+        return { root };
       },
       addTopAction(a) { extraActions.push(a); refreshTopActions(); },
       addSettings(section) { pluginSettings.push(section); },
