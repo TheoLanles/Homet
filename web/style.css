@@ -139,6 +139,13 @@ main { max-width: 1440px; margin: 0 auto; padding: 8px max(32px, env(safe-area-i
 .group { margin-top: 32px; }
 .group-title { display: flex; align-items: baseline; gap: 8px; margin: 0 0 12px; font-size: 14px; font-weight: 500; color: var(--text-2); }
 .group-title .count { font: 12px/16px var(--mono); color: var(--text-3); }
+/* la ligne entière du titre est la zone d'approche : la flèche n'apparaît que là */
+.group-toggle { display: flex; align-items: center; gap: 8px; width: 100%; padding: 0; font: inherit; color: inherit; text-align: left; background: none; border: 0; border-radius: 4px; cursor: pointer; }
+.group-toggle svg { opacity: 0; color: var(--text-3); transition: opacity 150ms var(--ease), transform 150ms var(--ease); }
+.group-toggle:hover, .group-toggle[aria-expanded="false"]:hover { color: var(--text); }
+.group-toggle:hover svg, .group-toggle:focus-visible svg { opacity: 1; }
+.group-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
+@media (hover: none) { .group-toggle svg { opacity: 1; } .group-toggle { min-height: 32px; } }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
 

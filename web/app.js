@@ -289,6 +289,20 @@
     return `${app.name} ${app.category} ${app.description} ${app.url}`.toLowerCase().includes(q);
   }
 
+  // Catégories repliées : propre à cet appareil, donc dans localStorage et pas dans la configuration.
+  const collapsed = (() => { try { return new Set(JSON.parse(localStorage.getItem('homet.collapsed'))); } catch { return new Set(); } })();
+  function groupTitle(title, count, value, grid) {
+    const btn = el('button', { type: 'button', class: 'group-toggle' }, title, el('span', { class: 'count' }, count), icon('down', 16));
+    const apply = () => { grid.hidden = collapsed.has(value); btn.setAttribute('aria-expanded', String(!grid.hidden)); };
+    btn.addEventListener('click', () => {
+      if (!collapsed.delete(value)) collapsed.add(value);
+      try { localStorage.setItem('homet.collapsed', JSON.stringify([...collapsed])); } catch {}
+      apply();
+    });
+    apply();   // avant l'insertion dans la page : pas de clignotement
+    return el('h2', { class: 'group-title' }, btn);
+  }
+
   function render() {
     const q = state.query.trim().toLowerCase();
     // groupes dans l'ordre des catégories ; les applis sans catégorie en dernier
@@ -315,8 +329,11 @@
         add.addEventListener('drop', e => { e.preventDefault(); add.classList.remove('drop-before'); moveApp(dragId, null, value); });
         grid.append(add);
       }
-      host.append(el('section', { class: 'group' },
-        el('h2', { class: 'group-title' }, title, el('span', { class: 'count' }, apps.length)), grid));
+      // en recherche ou en édition, tout reste déplié
+      const head = q || state.editing
+        ? el('h2', { class: 'group-title' }, title, el('span', { class: 'count' }, apps.length))
+        : groupTitle(title, apps.length, value, grid);
+      host.append(el('section', { class: 'group' }, head, grid));
     }
     if (state.editing && !q) {
       host.append(el('section', { class: 'group' }, el('div', { class: 'grid' },
