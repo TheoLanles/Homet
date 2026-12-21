@@ -70,6 +70,10 @@ Une fois configuré, le cadenas envoie directement vers Authentik. Le mot de pas
 
 Avec « Connexion automatique », ouvrir Homet te connecte sans écran si ta session Authentik est déjà ouverte ; sinon la page reste en consultation. « Groupes autorisés » limite la modification aux membres de ces groupes Authentik (noms séparés par des virgules) ; vide, tout compte qu'Authentik laisse entrer dans l'application peut modifier Homet. L'émetteur doit être en HTTPS.
 
+## Applis privées
+
+Dans le formulaire d'une appli, « Privée » la réserve aux personnes connectées : sans session, le serveur ne l'envoie pas (ni son adresse, ni son état, ni sa catégorie si elle n'en contient pas d'autre). Cela demande un mot de passe d'édition, sinon tout le monde voit tout.
+
 ## Sauvegardes
 
 Avant chaque modification de la configuration, l'ancienne est copiée dans `data/backups/` : toujours si une appli ou une catégorie disparaît, sinon au plus une fois toutes les 10 minutes. Le nombre gardé se choisit (4 à 12) dans Réglages > Données, où l'on peut aussi sauvegarder à la demande et restaurer. Les images téléversées, les plugins et le jeton Grafana n'en font pas partie.

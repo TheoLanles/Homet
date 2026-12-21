@@ -244,6 +244,7 @@
         el('span', { class: 'name' },
           s.showStatus && app.check !== 'off' && el('i', { class: 'dot' , dataset: { dot: app.id } }),
           el('span', { class: 'nm' }, app.name),
+          app.private && el('span', { class: 'priv', title: 'Privée : visible seulement une fois connecté' }, icon('lock', 12)),
           s.showLatency && app.check !== 'off' && el('span', { class: 'lat', dataset: { lat: app.id } })),
         s.showDescription && app.description && el('span', { class: 'desc' }, app.description)),
       el('span', { class: 'tools' },
@@ -369,6 +370,8 @@
       chkUrl.input.placeholder = m === 'tcp' ? 'hôte:port, ex. 192.168.1.10:5432' : 'ex. http://192.168.1.10:8096/health';
     }
     syncCheck();
+    const priv = toggle({ label: 'Privée : visible seulement une fois connecté', checked: !!app.private, onChange: v => { app.private = v; } });
+    if (!auth.enabled) priv.root.querySelector('.toggle-label').append(el('small', {}, 'Sans effet tant qu’aucun mot de passe n’est défini (Réglages > Sécurité)'));
     const file = el('input', { type: 'file', accept: 'image/*', hidden: true });
     file.addEventListener('change', async () => {
       if (!file.files[0]) return;
@@ -381,7 +384,8 @@
         el('div', { class: 'inline' }, ic.root,
           button({ icon: 'search', title: 'Choisir dans Dashboard Icons', onClick: async () => { const n = await pickIcon(slugify(app.name)); if (n) { app.icon = 'di:' + n; ic.input.value = app.icon; } } }),
           button({ icon: 'upload', title: 'Téléverser une icône', onClick: () => file.click() }), file),
-        el('div', { class: 'row' }, chk.root, chkUrl.root)),
+        el('div', { class: 'row' }, chk.root, chkUrl.root),
+        priv.root),
       actions: [button({ label: 'Annuler', variant: 'ghost', onClick: () => m.close() }), button({ label: 'Enregistrer', variant: 'primary', onClick: submit })],
     });
     function submit() {

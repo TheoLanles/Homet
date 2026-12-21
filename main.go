@@ -56,9 +56,10 @@ type App struct {
 	URL         string `json:"url"`
 	Description string `json:"description"`
 	Category    string `json:"category"`
-	Icon        string `json:"icon"`     // URL d'image ; vide = favicon auto, puis lettre
-	Check       string `json:"check"`    // "" ou "http" (défaut), "tcp", "off"
-	CheckURL    string `json:"checkUrl"` // adresse de test (URL en http, host:port en tcp) ; vide = adresse de l'appli
+	Icon        string `json:"icon"`              // URL d'image ; vide = favicon auto, puis lettre
+	Check       string `json:"check"`             // "" ou "http" (défaut), "tcp", "off"
+	CheckURL    string `json:"checkUrl"`          // adresse de test (URL en http, host:port en tcp) ; vide = adresse de l'appli
+	Private     bool   `json:"private,omitempty"` // visible seulement une fois connecté
 }
 
 type Background struct {
@@ -322,10 +323,37 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
+// visibleConfig : sans session, les applis privées (et les catégories qui n'en contiennent que) n'existent pas.
+// Sans mot de passe, tout le monde est « connecté » et voit tout.
+func (s *Server) visibleConfig(r *http.Request) Config {
+	c := s.store.Get()
+	if s.authed(r) {
+		return c
+	}
+	apps := []App{}
+	public, private := map[string]bool{}, map[string]bool{}
+	for _, a := range c.Apps {
+		if a.Private {
+			private[a.Category] = true
+			continue
+		}
+		public[a.Category] = true
+		apps = append(apps, a)
+	}
+	cats := []string{}
+	for _, n := range c.Categories {
+		if public[n] || !private[n] {
+			cats = append(cats, n)
+		}
+	}
+	c.Apps, c.Categories = apps, cats // copies : la configuration enregistrée n'est pas touchée
+	return c
+}
+
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, 200, s.store.Get())
+		writeJSON(w, 200, s.visibleConfig(r))
 	case http.MethodPut:
 		r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
 		var c Config
@@ -394,7 +422,7 @@ func (s *Server) handleIndex(index []byte) http.HandlerFunc {
 			http.Redirect(w, r, "/api/oidc/login?silent=1", http.StatusFound)
 			return
 		}
-		conf := s.store.Get()
+		conf := s.visibleConfig(r)
 		cfg, err := json.Marshal(conf) // échappe <, > et & : sûr dans un <script>
 		if err != nil {
 			http.Error(w, err.Error(), 500)
@@ -508,7 +536,7 @@ func checkHTTP(ctx context.Context, client *http.Client, target string) CheckRes
 // handleStatus teste chaque appli côté serveur (pas de souci CORS, et seules les adresses
 // enregistrées dans la config sont contactées : pas de proxy ouvert).
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
-	cfg := s.store.Get()
+	cfg := s.visibleConfig(r)
 	res := make(map[string]CheckResult, len(cfg.Apps))
 	var mu sync.Mutex
 	var wg sync.WaitGroup

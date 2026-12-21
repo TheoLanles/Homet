@@ -345,3 +345,35 @@ func TestOIDCLogin(t *testing.T) {
 		t.Error("jeton destiné à une autre application accepté")
 	}
 }
+
+func TestPrivateAppsHiddenWithoutSession(t *testing.T) {
+	s := newTestServer(t)
+	c := s.store.Get()
+	c.Categories = []string{"Maison", "Secret", "Vide"}
+	c.Apps = []App{{ID: "1", Name: "Ouverte", Category: "Maison"}, {ID: "2", Name: "Cachee", Category: "Secret", Private: true}}
+	if err := s.store.Set(c); err != nil {
+		t.Fatal(err)
+	}
+	if got := do(s, s.handleConfig, "GET", "/api/config", "").Body.String(); !strings.Contains(got, "Cachee") {
+		t.Error("sans mot de passe tout doit rester visible")
+	}
+	set := do(s, s.handlePassword, "POST", "/api/auth/password", `{"password":"motdepasse"}`)
+	for _, h := range []http.HandlerFunc{s.handleConfig, s.handleStatus} {
+		got := do(s, h, "GET", "/api/config", "").Body.String()
+		for _, secret := range []string{"Cachee", "Secret", `"2"`} {
+			if strings.Contains(got, secret) {
+				t.Errorf("%s visible sans session : %s", secret, got)
+			}
+		}
+	}
+	page := do(s, s.handleIndex([]byte("<!--HOMET_CONFIG-->")), "GET", "/", "").Body.String()
+	if strings.Contains(page, "Cachee") || !strings.Contains(page, "Vide") {
+		t.Errorf("page sans session : %s", page)
+	}
+	if got := do(s, s.handleConfig, "GET", "/api/config", "", set.Result().Cookies()[0]).Body.String(); !strings.Contains(got, "Cachee") {
+		t.Error("appli privée absente une fois connecté")
+	}
+	if len(s.store.Get().Apps) != 2 {
+		t.Error("la configuration enregistrée a été modifiée")
+	}
+}
