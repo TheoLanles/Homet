@@ -444,7 +444,8 @@ main { max-width: 1440px; margin: 0 auto; padding: 8px max(32px, env(safe-area-i
 .cmd { width: min(560px, 100%); max-height: min(440px, 100%); display: flex; flex-direction: column; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 16px; box-shadow: var(--highlight), 0 24px 48px -24px rgb(0 0 0 / .6); animation: rise 160ms var(--ease); overflow: hidden; }
 .cmd input { flex: none; height: 52px; padding: 0 16px; font: inherit; font-size: 16px; color: var(--text); background: none; border: 0; border-bottom: 1px solid var(--line); outline: none; }
 .cmd input::placeholder { color: var(--text-3); }
-.cmd-list { flex: 1; min-height: 0; overflow: auto; padding: 8px; }
+.cmd-list { flex: 1; min-height: 0; overflow: auto; padding: 8px; scrollbar-width: none; }
+.cmd-list::-webkit-scrollbar { display: none; }
 .cmd-title { padding: 8px 8px 4px; font-size: 12px; line-height: 16px; color: var(--text-3); }
 .cmd-row { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 8px; border-radius: 8px; cursor: pointer; color: var(--text-2); }
 .cmd-row[aria-selected="true"] { background: var(--card); color: var(--text); }
