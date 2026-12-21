@@ -73,6 +73,14 @@ Avec « Connexion automatique », ouvrir Homet te connecte sans écran si ta ses
 
 Dans le formulaire d'une appli, « Privée » la réserve aux personnes connectées : sans session, le serveur ne l'envoie pas (ni son adresse, ni son état, ni sa catégorie si elle n'en contient pas d'autre). Cela demande un mot de passe d'édition, sinon tout le monde voit tout.
 
+## Essais de connexion
+
+Après 5 mots de passe faux en 15 minutes, l'adresse doit attendre 15 minutes (réponse 429). Derrière un reverse proxy, c'est la dernière adresse de `X-Forwarded-For` qui compte, avec un plafond de 20 échecs pour le proxy entier.
+
+## Wake-on-LAN
+
+`POST /api/wol` avec `{"mac":"aa:bb:cc:dd:ee:ff","broadcast":"192.168.1.255"}` envoie un paquet de réveil sur le réseau local (`broadcast` facultatif). Homet n'a pas d'interface pour cela : c'est à un plugin de l'appeler. Une session est demandée si un mot de passe est défini.
+
 ## Sauvegardes
 
 Avant chaque modification de la configuration, l'ancienne est copiée dans `data/backups/` : toujours si une appli ou une catégorie disparaît, sinon au plus une fois toutes les 10 minutes. Le nombre gardé se choisit (4 à 12) dans Réglages > Données, où l'on peut aussi sauvegarder à la demande et restaurer. Les images téléversées, les plugins et le jeton Grafana n'en font pas partie.

@@ -757,6 +757,7 @@ func main() {
 	mux.HandleFunc("/api/upload", srv.handleUpload)
 	mux.HandleFunc("/api/push/", srv.handlePush)
 	mux.HandleFunc("GET /api/auth", srv.handleAuth)
+	mux.HandleFunc("POST /api/wol", srv.handleWOL)
 	mux.HandleFunc("/api/oidc", srv.handleOIDCConfig)
 	mux.HandleFunc("GET /api/oidc/login", srv.handleOIDCLogin)
 	mux.HandleFunc("GET /api/oidc/callback", srv.handleOIDCCallback)

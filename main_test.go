@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -375,5 +376,59 @@ func TestPrivateAppsHiddenWithoutSession(t *testing.T) {
 	}
 	if len(s.store.Get().Apps) != 2 {
 		t.Error("la configuration enregistrée a été modifiée")
+	}
+}
+
+func TestLoginRateLimit(t *testing.T) {
+	loginFails = &attempts{fails: map[string][]time.Time{}}
+	s := newTestServer(t)
+	do(s, s.handlePassword, "POST", "/api/auth/password", `{"password":"motdepasse"}`)
+	try := func(peer, xff, password string) int {
+		r := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"password":"`+password+`"}`))
+		r.RemoteAddr = peer
+		if xff != "" {
+			r.Header.Set("X-Forwarded-For", xff)
+		}
+		w := httptest.NewRecorder()
+		s.handleLogin(w, r)
+		return w.Code
+	}
+	for range maxPerClient {
+		if code := try("10.0.0.1:5000", "203.0.113.7", "faux-faux"); code != 401 {
+			t.Fatalf("essai : %d", code)
+		}
+	}
+	if code := try("10.0.0.1:5000", "203.0.113.7", "motdepasse"); code != 429 {
+		t.Errorf("adresse bloquée attendue, obtenu %d", code)
+	}
+	if code := try("10.0.0.1:5000", "203.0.113.8", "motdepasse"); code != 200 {
+		t.Errorf("un autre client derrière le même proxy doit passer : %d", code)
+	}
+	// en-tête inventé à chaque essai : le plafond de l'adresse de connexion finit par bloquer
+	last := 0
+	for i := range maxPerPeer + 1 {
+		last = try("10.0.0.2:5000", "198.51.100."+strconv.Itoa(i), "faux-faux")
+		if last == 429 {
+			break
+		}
+	}
+	if last != 429 {
+		t.Errorf("contournement par X-Forwarded-For : %d", last)
+	}
+}
+
+func TestMagicPacket(t *testing.T) {
+	p, err := magicPacket("aa:bb:cc:dd:ee:ff")
+	if err != nil || len(p) != 102 || p[0] != 0xff || p[6] != 0xaa || p[101] != 0xff {
+		t.Fatalf("paquet : %v %d", err, len(p))
+	}
+	if _, err := magicPacket("pas-une-mac"); err == nil {
+		t.Error("MAC invalide acceptée")
+	}
+	if _, err := wolTarget("8.8.8.8"); err == nil {
+		t.Error("envoi vers Internet accepté")
+	}
+	if ip, err := wolTarget("192.168.1.255"); err != nil || ip.String() != "192.168.1.255" {
+		t.Errorf("diffusion locale refusée : %v", err)
 	}
 }

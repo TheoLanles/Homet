@@ -173,12 +173,18 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	loginMu.Lock()
 	defer loginMu.Unlock()
 	a, on := s.authLoad()
+	if on && loginFails.blocked(r) {
+		http.Error(w, tooMany, http.StatusTooManyRequests)
+		return
+	}
 	if on && !a.check(in.Password) {
+		loginFails.fail(r)
 		time.Sleep(time.Second)
 		http.Error(w, "mot de passe incorrect", http.StatusUnauthorized)
 		return
 	}
 	if on {
+		loginFails.succeed(r)
 		setSession(w, a)
 	}
 	writeJSON(w, 200, map[string]bool{"authed": true})
@@ -199,7 +205,12 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 	loginMu.Lock()
 	defer loginMu.Unlock()
 	old, on := s.authLoad()
+	if on && loginFails.blocked(r) {
+		http.Error(w, tooMany, http.StatusTooManyRequests)
+		return
+	}
 	if on && !old.check(in.Current) {
+		loginFails.fail(r)
 		time.Sleep(time.Second)
 		http.Error(w, "mot de passe actuel incorrect", http.StatusForbidden)
 		return
