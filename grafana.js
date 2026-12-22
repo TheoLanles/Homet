@@ -192,7 +192,7 @@ Homet.plugin({
           button({ label: 'Enregistrer', variant: 'primary', onClick: () => {
             const c = clean();
             if (!c.query) { toast('La requête est obligatoire', 'error'); return; }
-            if (!existing && !ctx.freeSlots()) { toast('Les 6 cases sont occupées : supprime un widget d’abord', 'error'); return; }
+            if (!existing && !ctx.freeSlots()) { toast('Les 4 cases sont occupées : supprime un widget d’abord', 'error'); return; }
             const all = list();
             ctx.storage.set('widgets', existing ? all.map(o => o.id === c.id ? c : o) : [...all, c]);
             unmount(c.id);

@@ -87,6 +87,10 @@ Après 5 mots de passe faux en 15 minutes, l'adresse doit attendre 15 minutes (r
 
 Avant chaque modification de la configuration, l'ancienne est copiée dans `data/backups/` : toujours si une appli ou une catégorie disparaît, sinon au plus une fois toutes les 10 minutes. Le nombre gardé se choisit (4 à 12) dans Réglages > Données, où l'on peut aussi sauvegarder à la demande et restaurer. Les images téléversées, les plugins et le jeton Grafana n'en font pas partie.
 
+Une image téléversée que ni la configuration ni une sauvegarde n'utilise est supprimée après 24 h.
+
+`PUT /api/config` doit reprendre le `rev` lu avec `GET /api/config` : s'il n'est plus à jour, la réponse est 409 et rien n'est écrit.
+
 Les requêtes qui modifient quelque chose (configuration, téléversement, réglages Grafana) sont refusées si elles viennent d'un autre site web. Derrière un reverse proxy, garde l'en-tête `Host` d'origine. Cela ne remplace pas une authentification.
 
 Les tests d'état ne contactent que les adresses enregistrées dans la configuration. Les certificats TLS auto-signés sont acceptés par défaut pour ces tests (option « Vérifier les certificats TLS » dans les réglages).

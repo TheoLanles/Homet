@@ -34,7 +34,17 @@ type grafanaConn struct {
 
 type grafanaGate struct {
 	mu    sync.Mutex
-	cache map[string]grafanaCached
+	cache map[grafanaKey]grafanaCached
+	// liste des sources, valable pour la connexion qui l'a donnée
+	sources   []grafanaListed
+	sourcesOf grafanaConn
+	sourcesAt time.Time
+}
+
+// grafanaKey ne contient que ce qui change le résultat : un paramètre inventé ne crée pas d'entrée.
+type grafanaKey struct {
+	query, ds, typ string
+	minutes        int
 }
 
 type grafanaCached struct {
@@ -42,7 +52,29 @@ type grafanaCached struct {
 	body []byte
 }
 
-var grafana = &grafanaGate{cache: map[string]grafanaCached{}}
+type grafanaListed struct {
+	UID, Type string
+	JSONData  struct{ Version string } `json:"jsonData"`
+}
+
+const (
+	grafanaFresh   = 5 * time.Second
+	grafanaSources = 5 * time.Minute
+)
+
+var grafana = &grafanaGate{cache: map[grafanaKey]grafanaCached{}}
+
+// remember garde une réponse et retire celles qui ont expiré.
+func (g *grafanaGate) remember(k grafanaKey, body []byte) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for old, c := range g.cache {
+		if time.Since(c.at) >= grafanaFresh {
+			delete(g.cache, old)
+		}
+	}
+	g.cache[k] = grafanaCached{at: time.Now(), body: body}
+}
 
 func (s *Server) grafanaPath() string { return filepath.Join(s.dataDir, "grafana.json") }
 
@@ -94,7 +126,7 @@ func (s *Server) handleGrafanaConn(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		grafana.mu.Lock()
-		grafana.cache = map[string]grafanaCached{}
+		grafana.cache = map[grafanaKey]grafanaCached{}
 		grafana.mu.Unlock()
 		writeJSON(w, 200, map[string]any{"url": in.URL, "hasToken": in.Token != ""})
 	default:
@@ -102,12 +134,20 @@ func (s *Server) handleGrafanaConn(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) grafanaClient() *http.Client {
-	strict := s.store.Get().Settings.StrictTLS
+// Un client par réglage TLS, gardé : les connexions à Grafana sont réutilisées. Aucune redirection n'est
+// suivie, pour que le jeton ne parte pas ailleurs.
+var grafanaClients = map[bool]*http.Client{true: newGrafanaClient(true), false: newGrafanaClient(false)}
+
+func newGrafanaClient(strict bool) *http.Client {
 	return &http.Client{
-		Timeout:   10 * time.Second,
-		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: !strict}},
+		Timeout:       10 * time.Second,
+		Transport:     &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: !strict}, IdleConnTimeout: 90 * time.Second},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
+}
+
+func (s *Server) grafanaClient() *http.Client {
+	return grafanaClients[s.store.Get().Settings.StrictTLS]
 }
 
 // grafanaGET appelle Grafana avec le jeton, sans jamais suivre de redirection hors de son adresse.
@@ -126,9 +166,7 @@ func (s *Server) grafanaGET(path string, q url.Values) ([]byte, error) {
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	req.Header.Set("Accept", "application/json")
-	cl := s.grafanaClient()
-	cl.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	resp, err := cl.Do(req)
+	resp, err := s.grafanaClient().Do(req)
 	if err != nil {
 		return nil, errors.New(errText(err))
 	}
@@ -165,21 +203,49 @@ type grafanaSource struct {
 	Flux bool
 }
 
+// listSources lit les sources de Grafana et les garde 5 minutes.
+func (s *Server) listSources() (list []grafanaListed, cached bool, err error) {
+	conn := s.grafanaLoad()
+	grafana.mu.Lock()
+	if grafana.sourcesOf == conn && time.Since(grafana.sourcesAt) < grafanaSources {
+		defer grafana.mu.Unlock()
+		return grafana.sources, true, nil
+	}
+	grafana.mu.Unlock()
+	body, err := s.grafanaGET("/api/datasources", nil)
+	if err != nil {
+		return nil, false, err
+	}
+	if json.Unmarshal(body, &list) == nil && len(list) > 0 {
+		grafana.mu.Lock()
+		grafana.sources, grafana.sourcesOf, grafana.sourcesAt = list, conn, time.Now()
+		grafana.mu.Unlock()
+	}
+	return list, false, nil
+}
+
 // resolveSource choisit la source : celle demandée (uid), sinon la première Prometheus ou InfluxDB de Grafana.
 // `typ` force le type quand le jeton ne peut pas lister les sources.
 func (s *Server) resolveSource(uid, typ string) (grafanaSource, error) {
-	var list []struct {
-		UID, Type string
-		JSONData  struct{ Version string } `json:"jsonData"`
-	}
-	body, err := s.grafanaGET("/api/datasources", nil)
-	if err == nil {
-		_ = json.Unmarshal(body, &list)
-	}
-	for _, d := range list {
-		if (uid == "" && (d.Type == "prometheus" || d.Type == "influxdb")) || (uid != "" && d.UID == uid) {
-			return grafanaSource{d.UID, d.Type, d.JSONData.Version == "Flux"}, nil
+	list, cached, err := s.listSources()
+	find := func() (grafanaSource, bool) {
+		for _, d := range list {
+			if (uid == "" && (d.Type == "prometheus" || d.Type == "influxdb")) || (uid != "" && d.UID == uid) {
+				return grafanaSource{d.UID, d.Type, d.JSONData.Version == "Flux"}, true
+			}
 		}
+		return grafanaSource{}, false
+	}
+	src, ok := find()
+	if !ok && cached { // source peut-être ajoutée depuis
+		grafana.mu.Lock()
+		grafana.sourcesAt = time.Time{}
+		grafana.mu.Unlock()
+		list, _, err = s.listSources()
+		src, ok = find()
+	}
+	if ok {
+		return src, nil
 	}
 	if uid != "" && (typ == "prometheus" || typ == "influxdb") {
 		return grafanaSource{UID: uid, Type: typ}, nil // liste interdite au jeton : on fait confiance à `type`
@@ -206,9 +272,9 @@ func (s *Server) handleGrafanaQuery(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "mot de passe requis pour une requête qui n'appartient à aucun widget", http.StatusUnauthorized)
 		return
 	}
-	key := q.Encode()
+	key := grafanaKey{expr, q.Get("ds"), q.Get("type"), minutes}
 	grafana.mu.Lock()
-	if c, ok := grafana.cache[key]; ok && time.Since(c.at) < 5*time.Second {
+	if c, ok := grafana.cache[key]; ok && time.Since(c.at) < grafanaFresh {
 		grafana.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(c.body)
@@ -231,9 +297,7 @@ func (s *Server) handleGrafanaQuery(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 502)
 		return
 	}
-	grafana.mu.Lock()
-	grafana.cache[key] = grafanaCached{at: time.Now(), body: out}
-	grafana.mu.Unlock()
+	grafana.remember(key, out)
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(out)
 }
@@ -284,9 +348,7 @@ func (s *Server) queryInflux(src grafanaSource, expr string, minutes int) ([]byt
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	req.Header.Set("Content-Type", "application/json")
-	cl := s.grafanaClient()
-	cl.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	resp, err := cl.Do(req)
+	resp, err := s.grafanaClient().Do(req)
 	if err != nil {
 		return nil, errors.New(errText(err))
 	}

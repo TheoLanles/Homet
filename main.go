@@ -98,6 +98,7 @@ type Settings struct {
 }
 
 type Config struct {
+	Rev        int64    `json:"rev"` // augmente à chaque enregistrement ; détecte une page restée sur une ancienne version
 	Settings   Settings `json:"settings"`
 	Categories []string `json:"categories"` // ordre d'affichage des groupes
 	Apps       []App    `json:"apps"`
@@ -203,10 +204,30 @@ func (s *Store) Get() Config {
 	return s.cfg
 }
 
-func (s *Store) Set(c Config) error {
-	s.normalize(&c)
+// errStale : la configuration a changé depuis que l'appelant l'a lue.
+var errStale = errors.New("Homet a été modifié depuis un autre onglet ou appareil")
+
+// Update enregistre c seulement si elle part de la version actuelle.
+func (s *Store) Update(c Config) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if c.Rev != s.cfg.Rev {
+		return errStale
+	}
+	return s.set(c)
+}
+
+// Set enregistre c sans condition (restauration d'une sauvegarde).
+func (s *Store) Set(c Config) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.set(c)
+}
+
+// set est appelé avec s.mu verrouillé.
+func (s *Store) set(c Config) error {
+	s.normalize(&c)
+	c.Rev = s.cfg.Rev + 1
 	s.backup(c, false)
 	old := s.cfg
 	s.cfg = c
@@ -241,6 +262,7 @@ type Server struct {
 	idxMu          sync.Mutex
 	lqipMu         sync.Mutex
 	lqipCache      map[string]string
+	status         statusCache
 }
 
 // lqip renvoie une miniature floue (data URI JPEG d'environ 1 Ko) de l'image de fond téléversée.
@@ -360,7 +382,10 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 400, map[string]string{"error": "JSON invalide"})
 			return
 		}
-		if err := s.store.Set(c); err != nil {
+		if err := s.store.Update(c); errors.Is(err, errStale) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+			return
+		} else if err != nil {
 			writeJSON(w, 500, map[string]string{"error": err.Error()})
 			return
 		}
@@ -441,10 +466,7 @@ func (s *Server) handleIndex(index []byte) http.HandlerFunc {
 		page = strings.Replace(page, "<!--HOMET_PLUGINS-->", tags.String(), 1)
 		// adresse différente à chaque build : un cache (ex. « Cache Assets » de Nginx Proxy Manager) ne peut
 		// pas resservir l'ancienne interface
-		stamp := url.QueryEscape(strings.TrimSpace(versionFile) + "-" + buildDate)
-		for _, f := range []string{"style.css", "ui.js", "app.js", "kiosk.js"} {
-			page = strings.Replace(page, "\"/"+f+"\"", "\"/"+f+"?v="+stamp+"\"", 1)
-		}
+		page = versioned(page)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		io.WriteString(w, page)
@@ -532,10 +554,47 @@ func checkHTTP(ctx context.Context, client *http.Client, target string) CheckRes
 	return res
 }
 
-// handleStatus teste chaque appli côté serveur (pas de souci CORS, et seules les adresses
-// enregistrées dans la config sont contactées : pas de proxy ouvert).
+// statusCache partage un même test entre tous les onglets et appareils ouverts.
+type statusCache struct {
+	mu  sync.Mutex // gardé pendant le test : les demandes simultanées attendent le même résultat
+	at  time.Time
+	rev int64
+	res map[string]CheckResult
+}
+
+// handleStatus renvoie l'état des applis visibles. Le test est fait côté serveur (pas de souci CORS), et seules
+// les adresses enregistrées dans la config sont contactées : pas de proxy ouvert.
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
-	cfg := s.visibleConfig(r)
+	visible := s.visibleConfig(r)
+	all := s.statuses()
+	res := make(map[string]CheckResult, len(visible.Apps))
+	for _, a := range visible.Apps {
+		if v, ok := all[a.ID]; ok {
+			res[a.ID] = v
+		}
+	}
+	writeJSON(w, 200, res)
+}
+
+// statuses : résultat gardé la moitié de la fréquence choisie, 15 s au plus ; refait si la configuration change.
+func (s *Server) statuses() map[string]CheckResult {
+	c := &s.status
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cfg := s.store.Get()
+	every := cfg.Settings.StatusInterval
+	if every <= 0 {
+		every = 30
+	}
+	ttl := min(time.Duration(every)*time.Second/2, 15*time.Second)
+	if c.res == nil || c.rev != cfg.Rev || time.Since(c.at) >= ttl {
+		c.res = checkApps(cfg)
+		c.at, c.rev = time.Now(), cfg.Rev
+	}
+	return c.res
+}
+
+func checkApps(cfg Config) map[string]CheckResult {
 	res := make(map[string]CheckResult, len(cfg.Apps))
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -558,7 +617,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			var out CheckResult
 			if a.Check == "tcp" {
@@ -583,7 +642,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		}(a)
 	}
 	wg.Wait()
-	writeJSON(w, 200, res)
+	return res
 }
 
 // ---------- Dashboard Icons (https://dashboardicons.com) ----------
@@ -780,17 +839,12 @@ func main() {
 	mux.HandleFunc("GET /api/plugins/installed", srv.handleInstalledList)
 	mux.HandleFunc("POST /api/plugins/installed", srv.handlePluginInstall)
 	mux.HandleFunc("DELETE /api/plugins/installed/{name}", srv.handlePluginRemove)
-	// noms uniques (horodatage) : le navigateur peut garder les images sans revalider
-	uploads := http.StripPrefix("/uploads/", http.FileServer(http.Dir(filepath.Join(*dataDir, "uploads"))))
-	mux.HandleFunc("/uploads/", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		uploads.ServeHTTP(w, r)
-	})
+	mux.Handle("/uploads/", serveUploads(filepath.Join(*dataDir, "uploads")))
 	index, err := fs.ReadFile(sub, "index.html")
 	if err != nil {
 		log.Fatal(err)
 	}
-	static := noCache(http.FileServer(http.FS(sub)))
+	static := serveAssets(sub)
 	serveIndex := srv.handleIndex(index)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" || r.URL.Path == "/index.html" || r.URL.Path == "/login" {
@@ -804,7 +858,17 @@ func main() {
 	log.Printf("Homet écoute sur http://localhost:%s  (données: %s, plugins: %s)", *port, *dataDir, *pluginsDir)
 	// Refuse les écritures lancées par un autre site (Sec-Fetch-Site, sinon Origin comparé à Host).
 	// Les outils sans navigateur (curl, scripts) n'envoient aucun des deux et passent.
-	log.Fatal(http.ListenAndServe(addr, http.NewCrossOriginProtection().Handler(srv.guard(mux))))
+	handler := http.NewCrossOriginProtection().Handler(srv.guard(compress(mux)))
+	go func() {
+		for {
+			srv.cleanUploads()
+			time.Sleep(24 * time.Hour)
+		}
+	}()
+	// délais : une connexion laissée ouverte ou volontairement lente finit par être coupée
+	server := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout: 2 * time.Minute, WriteTimeout: 5 * time.Minute, IdleTimeout: 2 * time.Minute}
+	log.Fatal(server.ListenAndServe())
 }
 
 func envOr(k, def string) string {

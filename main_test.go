@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"mime/multipart"
 	"net"
 	"net/http"
@@ -15,7 +17,10 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 )
 
@@ -468,5 +473,172 @@ func TestTCPAlive(t *testing.T) {
 	l.Close() // port fermé : le refus prouve quand même que la machine répond
 	if up, _ := tcpAlive(context.Background(), "127.0.0.1", []string{port}); !up && runtime.GOOS == "linux" {
 		t.Error("refus de connexion non compté comme réponse")
+	}
+}
+
+func TestStaleConfigRefused(t *testing.T) {
+	s := newTestServer(t)
+	put := func(rev int64, name string) int {
+		c := s.store.Get()
+		c.Rev, c.Settings.Name = rev, name
+		b, _ := json.Marshal(c)
+		return do(s, s.handleConfig, "PUT", "/api/config", string(b)).Code
+	}
+	rev := s.store.Get().Rev
+	if code := put(rev, "Un"); code != 200 {
+		t.Fatalf("première écriture : %d", code)
+	}
+	if code := put(rev, "Deux"); code != 409 || s.store.Get().Settings.Name != "Un" {
+		t.Errorf("page périmée : %d, nom %q", code, s.store.Get().Settings.Name)
+	}
+	if code := put(rev+1, "Trois"); code != 200 {
+		t.Errorf("écriture à jour refusée : %d", code)
+	}
+}
+
+func TestAssetsCompressedAndCached(t *testing.T) {
+	old := buildDate
+	buildDate = "2026-01-01T00:00"
+	defer func() { buildDate = old }()
+	body := strings.Repeat("const a = 1;\n", 200)
+	h := compress(serveAssets(fstest.MapFS{"app.js": {Data: []byte(body)}}))
+	get := func(path string, head map[string]string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", path, nil)
+		for k, v := range head {
+			r.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	z := get("/app.js?v="+url.QueryEscape(assetStamp()), map[string]string{"Accept-Encoding": "gzip"})
+	if z.Header().Get("Content-Encoding") != "gzip" || z.Header().Get("Content-Length") != "" || !strings.Contains(z.Header().Get("Cache-Control"), "immutable") {
+		t.Errorf("en-têtes : %v", z.Header())
+	}
+	zr, err := gzip.NewReader(z.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := io.ReadAll(zr); string(b) != body {
+		t.Error("contenu altéré par la compression")
+	}
+	plain := get("/app.js?v=ancienne", nil)
+	if plain.Body.String() != body || plain.Header().Get("Cache-Control") != "no-cache" {
+		t.Errorf("sans gzip : %v", plain.Header())
+	}
+	again := get("/app.js", map[string]string{"Accept-Encoding": "gzip", "If-None-Match": plain.Header().Get("ETag")})
+	if again.Code != 304 || again.Body.Len() != 0 {
+		t.Errorf("revalidation : %d, %d octets", again.Code, again.Body.Len())
+	}
+	if get("/absent.js", nil).Code != 404 {
+		t.Error("fichier absent servi")
+	}
+}
+
+func TestStatusShared(t *testing.T) {
+	s := newTestServer(t)
+	var hits atomic.Int32
+	app := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	defer app.Close()
+	set := func(name string) {
+		c := s.store.Get()
+		c.Apps = []App{{ID: "1", Name: name, URL: app.URL}}
+		if err := s.store.Set(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("A")
+	var wg sync.WaitGroup
+	for range 5 {
+		wg.Go(func() {
+			if got := do(s, s.handleStatus, "GET", "/api/status", "").Body.String(); !strings.Contains(got, `"up":true`) {
+				t.Errorf("état : %s", got)
+			}
+		})
+	}
+	wg.Wait()
+	if n := hits.Load(); n != 1 {
+		t.Errorf("%d tests pour 5 demandes simultanées", n)
+	}
+	set("B")
+	do(s, s.handleStatus, "GET", "/api/status", "")
+	if n := hits.Load(); n != 2 {
+		t.Errorf("configuration changée : %d tests, attendu 2", n)
+	}
+}
+
+func TestGrafanaCache(t *testing.T) {
+	s := newTestServer(t)
+	var lists, queries atomic.Int32
+	g := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/datasources" {
+			lists.Add(1)
+			writeJSON(w, 200, []map[string]string{{"uid": "p", "type": "prometheus"}})
+			return
+		}
+		queries.Add(1)
+		_, _ = w.Write([]byte(`{"status":"success","data":{"result":[]}}`))
+	}))
+	defer g.Close()
+	do(s, s.handleGrafanaConn, "PUT", "/api/grafana", `{"url":"`+g.URL+`","token":"t"}`)
+	for _, q := range []string{"query=up", "query=up&x=1", "query=up&x=2", "query=down"} {
+		if res := do(s, s.handleGrafanaQuery, "GET", "/api/grafana/query?"+q, ""); res.Code != 200 {
+			t.Fatalf("%s : %d %s", q, res.Code, res.Body)
+		}
+	}
+	if lists.Load() != 1 || queries.Load() != 2 {
+		t.Errorf("%d listes et %d requêtes, attendu 1 et 2", lists.Load(), queries.Load())
+	}
+	for k, c := range grafana.cache {
+		c.at = c.at.Add(-time.Minute)
+		grafana.cache[k] = c
+	}
+	grafana.remember(grafanaKey{query: "neuf"}, nil)
+	if n := len(grafana.cache); n != 1 {
+		t.Errorf("%d entrées après la purge", n)
+	}
+}
+
+func TestUploadsCleanedAndSandboxed(t *testing.T) {
+	s := newTestServer(t)
+	dir := filepath.Join(s.dataDir, "uploads")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const used, saved, orphan, fresh, script = "1797874092486815601.png", "1797874092486815602.png", "1797874092486815603.svg", "1797874092486815604.png", "crowdsec.json"
+	for _, n := range []string{used, saved, orphan, fresh, script} {
+		p := filepath.Join(dir, n)
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if n != fresh {
+			old := time.Now().Add(-48 * time.Hour)
+			_ = os.Chtimes(p, old, old)
+		}
+	}
+	c := s.store.Get()
+	c.Settings.Background.Image = "/uploads/" + saved
+	_ = s.store.Set(c)
+	do(s, s.handleBackupNow, "POST", "/api/backups", "") // seule la sauvegarde cite encore « saved »
+	c.Settings.Background.Image = "/uploads/" + used
+	_ = s.store.Set(c)
+
+	h := serveUploads(dir)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/uploads/"+orphan, nil))
+	if w.Code != 200 || w.Header().Get("Content-Security-Policy") != "sandbox" {
+		t.Errorf("svg : %d %v", w.Code, w.Header())
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/uploads/", nil))
+	if w.Code != 404 {
+		t.Errorf("dossier listé : %d", w.Code)
+	}
+
+	s.cleanUploads()
+	for n, want := range map[string]bool{used: true, saved: true, orphan: false, fresh: true, script: true} {
+		if _, err := os.Stat(filepath.Join(dir, n)); (err == nil) != want {
+			t.Errorf("%s présent=%v, attendu %v", n, err == nil, want)
+		}
 	}
 }

@@ -5,7 +5,7 @@
   const { el, icon, button, iconButton, field, select, range, toggle, colorField, card, modal, confirm, toast } = H.ui;
   const $ = id => document.getElementById(id);
 
-  const state = { settings: null, categories: [], apps: [], editing: false, status: {} };
+  const state = { rev: 0, settings: null, categories: [], apps: [], editing: false, status: {} };
   const listeners = {};
   const registry = [];          // plugins déclarés
   // 4 cases dans l'en-tête ; en mode édition, on y glisse les widgets des plugins.
@@ -42,16 +42,70 @@
   // mot de passe d'édition : quand il est actif et qu'on n'est pas connecté, Homet est en consultation seule
   const auth = window.__HOMET_AUTH__ || { enabled: false, authed: true };
   const locked = () => auth.enabled && !auth.authed;
+  let dirty = false;   // modification pas encore enregistrée
+  // Une écriture à la fois : chacune part de la révision renvoyée par la précédente. Le serveur répond 409
+  // si la configuration a changé ailleurs entre-temps.
+  let writing = Promise.resolve();
+  function putConfig(data = state) {
+    const run = async () => {
+      const r = await fetch('/api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rev: state.rev, settings: data.settings, categories: data.categories, apps: data.apps }) });
+      if (r.ok) state.rev = (await r.json()).rev;
+      return r;
+    };
+    return writing = writing.then(run, run);
+  }
+  let asking = false;
+  async function conflict() {
+    if (asking) return;
+    asking = true;
+    const ok = await confirm('Homet a été modifié depuis un autre onglet ou appareil. Recharge la page pour continuer : ta dernière modification n’est pas enregistrée.', { okLabel: 'Recharger' });
+    asking = false;
+    if (ok) location.reload();
+  }
   function save() {
     if (locked()) return;
+    dirty = true;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(async () => {
+      saveTimer = 0;
       try {
-        const r = await fetch('/api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: state.settings, categories: state.categories, apps: state.apps }) });
+        const r = await putConfig();
         if (r.status === 401) { auth.enabled = true; auth.authed = false; refreshTopActions(); return signIn(); }
+        if (r.status === 409) return conflict();
         if (!r.ok) throw new Error((await r.json()).error || r.statusText);
+        dirty = !!saveTimer;
       } catch (e) { toast('Sauvegarde impossible : ' + e.message, 'error'); }
     }, 250);
+  }
+  // au retour sur l'onglet : reprendre ce qui a été modifié ailleurs, sans interrompre une saisie en cours
+  async function refreshIfStale() {
+    const busy = () => dirty || state.editing || document.querySelector('.overlay');
+    if (busy()) return;
+    try {
+      const { rev } = await (await fetch('/api/config')).json();
+      if (rev > state.rev && !busy()) location.reload();
+    } catch {}
+  }
+
+  // Fond d'écran : une grande photo PNG ou JPEG est réencodée en JPEG (3840 px au plus) avant l'envoi.
+  // JPEG et non WebP : le serveur doit pouvoir le décoder pour faire la miniature du premier affichage.
+  async function shrinkPhoto(file) {
+    if (!/^image\/(png|jpeg)$/.test(file.type) || file.size < 300 * 1024) return file;
+    try {
+      const bmp = await createImageBitmap(file);
+      const draw = (w, h) => {
+        const cv = el('canvas', { width: w, height: h }), cx = cv.getContext('2d');
+        cx.drawImage(bmp, 0, 0, w, h);
+        return [cv, cx];
+      };
+      const probe = draw(64, 64)[1].getImageData(0, 0, 64, 64).data;
+      for (let i = 3; i < probe.length; i += 4) if (probe[i] < 255) return file;   // transparence : JPEG la perdrait
+      const k = Math.min(1, 3840 / Math.max(bmp.width, bmp.height));
+      const [cv] = draw(Math.round(bmp.width * k), Math.round(bmp.height * k));
+      const blob = await new Promise(done => cv.toBlob(done, 'image/jpeg', 0.88));
+      return blob && blob.size < file.size ? new File([blob], 'fond.jpg', { type: 'image/jpeg' }) : file;
+    } catch { return file; }
   }
 
   async function upload(file) {
@@ -248,6 +302,7 @@
       state.editing && app.private && el('span', { class: 'priv', role: 'img', 'aria-label': 'Privée' }, icon('lock', 14)),
       el('span', { class: 'tools' },
         iconButton({ icon: 'edit', title: 'Modifier', onClick: e => { e.preventDefault(); e.stopPropagation(); editApp(app); } }),
+        iconButton({ icon: 'copy', title: 'Dupliquer', onClick: e => { e.preventDefault(); e.stopPropagation(); editApp({ ...app, id: newId() }); } }),
         iconButton({ icon: 'trash', title: 'Supprimer', onClick: async e => {
           e.preventDefault(); e.stopPropagation();
           if (await confirm(`Supprimer « ${app.name} » ?`, { okLabel: 'Supprimer', danger: true })) {
@@ -342,8 +397,9 @@
   }
 
   /* ---------- éditeur d'appli ---------- */
-  function editApp(existing, presetCategory = '') {
-    const app = existing ? { ...existing } : { id: 'app-' + Date.now().toString(36), name: '', url: '', description: '', category: presetCategory, icon: '' };
+  const newId = () => 'app-' + Date.now().toString(36);
+  function editApp(existing, presetCategory = '') {   // une copie (id inconnu) n'est ajoutée qu'à l'enregistrement
+    const app = existing ? { ...existing } : { id: newId(), name: '', url: '', description: '', category: presetCategory, icon: '' };
     if (!state.categories.includes(app.category)) app.category = '';
     const name = field({ label: 'Nom', value: app.name, onInput: v => app.name = v });
     const url = field({ label: 'Adresse', value: app.url, placeholder: 'http://192.168.1.10:8096', onInput: v => app.url = v });
@@ -369,7 +425,7 @@
       try { app.icon = await upload(file.files[0]); ic.input.value = app.icon; } catch (e) { toast(e.message, 'error'); }
     });
     const m = modal({
-      title: existing ? 'Modifier l’appli' : 'Nouvelle appli',
+      title: state.apps.some(a => a.id === app.id) ? 'Modifier l’appli' : existing ? 'Dupliquer l’appli' : 'Nouvelle appli',
       body: el('form', { onSubmit: e => { e.preventDefault(); submit(); } },
         name.root, url.root, el('div', { class: 'row' }, cat.root, desc.root),
         el('div', { class: 'inline' }, ic.root,
@@ -488,7 +544,7 @@
         const file = el('input', { type: 'file', accept: 'image/*', hidden: true });
         file.addEventListener('change', async () => {
           if (!file.files[0]) return;
-          try { b.image = await upload(file.files[0]); url.input.value = b.image; live(); } catch (e) { toast(e.message, 'error'); }
+          try { b.image = await upload(await shrinkPhoto(file.files[0])); url.input.value = b.image; live(); } catch (e) { toast(e.message, 'error'); }
         });
         bgBox.append(el('div', { class: 'inline' }, url.root, button({ icon: 'upload', title: 'Téléverser', onClick: () => file.click() }), file),
           range({ label: 'Flou', value: b.blur, min: 0, max: 30, unit: 'px', onInput: v => { b.blur = v; live(); } }).root);
@@ -507,7 +563,8 @@
       try {
         const j = JSON.parse(await imp.files[0].text());
         if (!j.settings || !Array.isArray(j.apps)) throw new Error('fichier non reconnu');
-        const r = await fetch('/api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(j) });
+        const r = await putConfig(j);
+        if (r.status === 409) return conflict();
         if (!r.ok) throw new Error('rejeté par le serveur');
         location.reload();
       } catch (e) { toast('Import impossible : ' + e.message, 'error'); }
@@ -759,7 +816,8 @@
   // écrit la configuration tout de suite (la sauvegarde habituelle est différée) puis recharge la page
   async function saveAndReload() {
     clearTimeout(saveTimer);
-    const r = await fetch('/api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: state.settings, categories: state.categories, apps: state.apps }) });
+    const r = await putConfig();
+    if (r.status === 409) return conflict();
     if (r.ok) location.reload(); else toast('Sauvegarde impossible', 'error');
   }
   function pluginList() {
@@ -959,7 +1017,7 @@
     }
     pollTimer = setTimeout(pollStatus, Math.max(10, state.settings.statusInterval || 30) * 1000);
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) pollStatus(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollStatus(); refreshIfStale(); } });
 
   /* ---------- plugins ---------- */
   /** Homet.plugin({ id, name, description, version, setup(ctx) }) */
@@ -1031,7 +1089,7 @@
     const boot = window.__HOMET__;
     try {
       const cfg = boot || await (await fetch('/api/config')).json();
-      state.settings = cfg.settings; state.apps = cfg.apps; state.categories = cfg.categories || [];
+      state.rev = cfg.rev || 0; state.settings = cfg.settings; state.apps = cfg.apps; state.categories = cfg.categories || [];
     } catch {
       $('empty').hidden = false; $('empty').textContent = 'Impossible de joindre le serveur Homet.';
       return;
